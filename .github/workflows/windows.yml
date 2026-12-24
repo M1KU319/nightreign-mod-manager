@@ -3,7 +3,7 @@
 # 触发：推送到 main、PR、手动触发。
 # 前提：
 # - 仓库包含完整源码（crates/ 与 desktop/；desktop/ 是独立工作区）。
-# - 本工作流不需要任何密钥，只产出未签名的安装包。
+# - 安装包未签名。仅以 Release NIGHTFERRY v<版本> 为标题推送到 main 时发布预览版。
 # - 以后启用代码签名 / 自动更新时，在仓库 Secrets 里补：
 #     TAURI_SIGNING_PRIVATE_KEY、TAURI_SIGNING_PRIVATE_KEY_PASSWORD（更新包签名），
 #     以及 Windows 代码签名证书与密码（交给签名步骤读取，不要把证书提交进仓库）。
@@ -20,6 +20,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -33,7 +36,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: 运行根工作区测试
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
 
   desktop:
     name: 桌面端构建
@@ -67,3 +70,60 @@ jobs:
           path: |
             desktop/target/release/bundle/nsis/*.exe
             desktop/target/release/bundle/msi/*.msi
+
+  release:
+    name: 发布 Windows 预览版
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release NIGHTFERRY v')
+    needs: [test, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: nightferry-windows-installers
+          path: installers
+      - name: 核对版本、安装包和校验值
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.version' desktop/shell/tauri.conf.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          tag="v$version"
+          test "$(jq -r '.head_commit.message | split("\n")[0]' "$GITHUB_EVENT_PATH")" = "Release NIGHTFERRY $tag"
+          test -s "docs/releases/$tag.md"
+          title=$(head -n 1 "docs/releases/$tag.md")
+          [[ "$title" == "# NIGHTFERRY $tag · "* ]] || exit 1
+          tail -n +3 "docs/releases/$tag.md" > release-notes.md
+          test -s release-notes.md
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "Tag $tag already exists. Refusing to replace it." >&2
+            exit 1
+          fi
+
+          exe=$(find installers -type f -name "*_${version}_x64-setup.exe")
+          msi=$(find installers -type f -name "*_${version}_x64_*.msi")
+          test -s "$exe"
+          test -s "$msi"
+          test "$(head -c 2 "$exe")" = MZ
+          test "$(head -c 8 "$msi" | od -An -tx1 | tr -d ' \n')" = d0cf11e0a1b11ae1
+          mkdir dist
+          cp "$exe" "dist/Nightferry-${version}-windows-x64-setup.exe"
+          cp "$msi" "dist/Nightferry-${version}-windows-x64.msi"
+          (cd dist && sha256sum *.exe *.msi | tee SHA256SUMS.txt)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "title=${title#\# }" >> "$GITHUB_OUTPUT"
+      - name: 创建公开 Release 并附上两个安装包
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.prepare.outputs.tag }}
+          TITLE: ${{ steps.prepare.outputs.title }}
+        run: |
+          gh release create "$TAG" dist/*.exe dist/*.msi dist/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "$TITLE" --notes-file release-notes.md
