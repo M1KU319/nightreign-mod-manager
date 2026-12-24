@@ -26,6 +26,11 @@
     "active": false,
     "icon": [
       "icons/icon.png"
-    ]
+    ],
+    "windows": {
+      "wix": {
+        "language": "zh-CN"
+      }
+    }
   }
 }

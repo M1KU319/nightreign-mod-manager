@@ -357,7 +357,7 @@ fn write_fake_me3(path: &Path, log_path: &Path) -> Result<(), PlatformError> {
          \techo me3 {version}\r\n\
          \texit /b 0\r\n\
          )\r\n\
-         echo %* >> \"{log}\"\r\n\
+         >>\"{log}\" echo %*\r\n\
          exit /b 0\r\n",
         version = FIXTURE_ME3_VERSION,
         log = log_path.display(),
