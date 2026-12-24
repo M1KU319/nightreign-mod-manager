@@ -32,7 +32,7 @@ pub(super) fn Logs(snapshot: RwSignal<Option<Snapshot>>) -> impl IntoView {
         <section class="panel">
             <For
                 each=records
-                key=|record: &LaunchRecord| (record.started_unix_ms, record.pack_id.clone())
+                key=|record: &LaunchRecord| (record.started_unix_ms, record.pack_id.clone(), outcome_text(&record.outcome))
                 let:record
             >
                 <details>

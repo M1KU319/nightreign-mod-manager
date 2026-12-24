@@ -27,6 +27,7 @@ use crate::{
 struct FlagPlatform {
     inner: FixturePlatform,
     running: Arc<AtomicBool>,
+    steam_id: Arc<Mutex<Option<String>>>,
 }
 
 impl Platform for FlagPlatform {
@@ -48,6 +49,14 @@ impl Platform for FlagPlatform {
 
     fn save_accounts(&self) -> Result<Vec<PlatformSaveAccount>, PlatformError> {
         self.inner.save_accounts()
+    }
+
+    fn save_root(&self) -> Option<PathBuf> {
+        self.inner.save_root()
+    }
+
+    fn active_steam_id(&self) -> Option<String> {
+        self.steam_id.lock().unwrap().clone()
     }
 
     fn locate_me3(&self) -> Result<Option<Me3Install>, PlatformError> {
@@ -109,6 +118,7 @@ pub(crate) fn watched_host(label: &str) -> (Host, Arc<AtomicBool>, Arc<Mutex<Vec
     let platform = FlagPlatform {
         inner: fixture,
         running: running.clone(),
+        steam_id: Arc::default(),
     };
     let mut host = Host::new(Box::new(platform), sample_packs(), memory_library(root), true);
     for (pack_id, name) in bindings {
@@ -120,6 +130,13 @@ pub(crate) fn watched_host(label: &str) -> (Host, Arc<AtomicBool>, Arc<Mutex<Vec
         move |event| events.lock().expect("事件").push(event)
     });
     (host, running, events)
+}
+
+pub(crate) fn steam_host(root: PathBuf, steam_id: Arc<Mutex<Option<String>>>) -> Host {
+    let inner = FixturePlatform::new(root.clone()).expect("夹具");
+    let platform = FlagPlatform { inner, running: Arc::default(), steam_id };
+    Host::new(Box::new(platform), sample_packs(), memory_library(root.clone()), false)
+        .with_state_file(root.join("data/state.json"))
 }
 
 /// 夹具数据目录下的内存库。

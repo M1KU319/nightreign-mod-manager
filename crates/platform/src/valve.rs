@@ -234,7 +234,22 @@ pub fn find_game_in_libraries(
     Ok(None)
 }
 
-/// 扫描存档根目录（Nightreign），列出名字全为数字的账号目录并按 SteamID 排序。
+/// 公开 Steam 网络的个人账号（桌面实例）。低 32 位是 ActiveUser 中的账号 ID。
+const STEAM_ID_BASE: u64 = 76_561_197_960_265_728;
+
+#[cfg(any(windows, test))]
+pub fn steam_id64(account_id: u32) -> Option<String> {
+    (account_id != 0).then(|| (STEAM_ID_BASE + u64::from(account_id)).to_string())
+}
+
+fn is_steam_id64(name: &str) -> bool {
+    name.len() == 17
+        && name.parse::<u64>().is_ok_and(|id| {
+            (STEAM_ID_BASE + 1..=STEAM_ID_BASE + u64::from(u32::MAX)).contains(&id)
+        })
+}
+
+/// 扫描存档根目录（Nightreign），仅列出个人 SteamID64 目录并按 SteamID 排序。
 ///
 /// 根目录不存在时返回空列表；has_vanilla_save 表示目录里是否有 NR0000.sl2。
 pub fn scan_save_accounts(saves_root: &Path) -> Result<Vec<SaveAccount>, PlatformError> {
@@ -264,8 +279,21 @@ pub fn scan_save_accounts(saves_root: &Path) -> Result<Vec<SaveAccount>, Platfor
         let Ok(steam_id) = entry.file_name().into_string() else {
             continue;
         };
-        if steam_id.is_empty() || !steam_id.bytes().all(|byte| byte.is_ascii_digit()) {
+        if !is_steam_id64(&steam_id) {
             continue;
+        }
+        // 目录联接也可能指向其他账号，不能作为本账号的存档位置。
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+            let metadata = entry.metadata().map_err(|source| PlatformError::Read {
+                path: entry.path(),
+                source,
+            })?;
+            if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                continue;
+            }
         }
         let dir = entry.path();
         let has_vanilla_save = dir.join(VANILLA_SAVE).is_file();
@@ -427,6 +455,17 @@ impl<'a> Parser<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steam_account_id_converts_without_losing_precision() {
+        assert_eq!(steam_id64(0), None);
+        assert_eq!(steam_id64(1).as_deref(), Some("76561197960265729"));
+        assert_eq!(steam_id64(u32::MAX).as_deref(), Some("76561202255233023"));
+        assert!(is_steam_id64("76561198000000001"));
+        assert!(!is_steam_id64("76561197960265728"));
+        assert!(!is_steam_id64("76561202255233024"));
+        assert!(!is_steam_id64("076561198000000001"));
+    }
 
     #[test]
     fn parses_comments_nested_objects_and_escapes() {

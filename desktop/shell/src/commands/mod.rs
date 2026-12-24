@@ -6,6 +6,7 @@
 pub mod browse;
 pub mod install;
 pub mod launch;
+pub mod matches;
 pub mod packs;
 pub mod saves;
 
@@ -37,6 +38,12 @@ pub fn lock(state: &AppState) -> CommandResult<MutexGuard<'_, Host>> {
         .host
         .lock()
         .map_err(|_| app_error("host", "宿主状态已损坏，请重启夜渡"))
+}
+
+pub fn lock_account<'a>(state: &'a AppState, steam_id: &str) -> CommandResult<MutexGuard<'a, Host>> {
+    let host = lock(state)?;
+    host.ensure_save_account(steam_id)?;
+    Ok(host)
 }
 
 /// 开发构建里把每条命令记到标准错误和临时目录里的 trace 文件，

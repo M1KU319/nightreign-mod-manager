@@ -214,8 +214,12 @@ impl Platform for FixturePlatform {
         read_game_version(&game.appmanifest)
     }
 
+    fn save_root(&self) -> Option<PathBuf> {
+        Some(self.root.join("appdata").join("Nightreign"))
+    }
+
     fn save_accounts(&self) -> Result<Vec<SaveAccount>, PlatformError> {
-        scan_save_accounts(&self.root.join("appdata").join("Nightreign"))
+        scan_save_accounts(&self.save_root().expect("夹具存档目录"))
     }
 
     fn locate_me3(&self) -> Result<Option<Me3Install>, PlatformError> {
@@ -535,13 +539,19 @@ mod tests {
     }
 
     #[test]
-    fn save_accounts_scans_numeric_directories() {
+    fn save_accounts_only_scans_steam_id_directories() {
         let root = temp_root("saves");
         let platform = FixturePlatform::new(root.clone()).expect("建夹具");
         let saves_root = root.join("appdata/Nightreign");
 
-        // 非数字目录应被忽略。
+        assert_eq!(platform.save_root().as_ref(), Some(&saves_root));
         write_file(&saves_root.join("NotAUser/NR0000.sl2"), b"x");
+        write_file(&saves_root.join("20261224/NR0000.sl2"), b"x");
+        write_file(&saves_root.join("00000000000000000/NR0000.sl2"), b"x");
+        write_file(&saves_root.join("76561198000000002"), b"x");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(saves_root.join(FIXTURE_STEAM_ID), saves_root.join("76561198000000003"))
+            .expect("模拟指向另一个账号的链接");
         let accounts = platform.save_accounts().expect("扫描");
         assert_eq!(accounts.len(), 1);
         assert_eq!(accounts[0].steam_id, FIXTURE_STEAM_ID);

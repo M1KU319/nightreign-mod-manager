@@ -7,7 +7,7 @@ use std::{fs, path::Path};
 
 use nightferry_domain::{
     verify_pack, Issue as DomainIssue, ModEntry, ModKind as DomainModKind, PackManifest, SaveName, SourceKind,
-    VerifyInput,
+    SaveProblem, VerifyInput,
 };
 
 use super::{app_error, io_error, map_issue, map_readiness, Host, PackState, Probe};
@@ -82,10 +82,10 @@ impl Host {
         let id = self.pack(pack_id)?.manifest.pack.id.as_str().to_owned();
         match save {
             Some(save) => {
-                self.state.bindings.insert(id, save.as_str().to_owned());
+                self.save_data_mut()?.bindings.insert(id, save.as_str().to_owned());
             }
             None => {
-                self.state.bindings.remove(&id);
+                self.save_data_mut()?.bindings.remove(&id);
             }
         }
         self.persist();
@@ -109,14 +109,25 @@ impl Host {
             .ok_or_else(|| pack_not_found(pack_id))
     }
     pub(super) fn bound_save(&self, pack_id: &str) -> Option<SaveName> {
-        self.state
+        self.save_data()
             .bindings
             .get(pack_id)
             .and_then(|save| SaveName::parse(save).ok())
     }
+    pub(super) fn save_problem(&self, probe: &Probe, bound: Option<&SaveName>) -> Option<SaveProblem> {
+        let Some(dir) = &probe.save_dir else { return Some(SaveProblem::NoAccount) };
+        let info = &probe.environment.save_discovery;
+        if info.accounts.len() > 1 && info.active_steam_id.is_none() {
+            return Some(SaveProblem::LoginRequired);
+        }
+        let name = bound?.as_str();
+        let exists = dir.join(name).is_file() || (self.save_data().pending.contains_key(name)
+            && dir.join(nightferry_domain::VANILLA_SAVE).is_file());
+        (!exists).then_some(SaveProblem::MissingFile)
+    }
     /// 摘要里的就绪程度和 issue 直接来自 `verify_pack`，这里不做第二套判断。
     pub(super) fn summarize(&self, pack: &PackState, probe: &Probe) -> (PackSummary, Vec<DomainIssue>) {
-        let bound_save = self.bound_save(pack.manifest.pack.id.as_str());
+        let bound_save = probe.save_dir.as_ref().and_then(|_| self.bound_save(pack.manifest.pack.id.as_str()));
         let ids = self.library.ids();
         let input = VerifyInput {
             game_installed: probe.environment.game.installed,
@@ -125,6 +136,7 @@ impl Host {
             me3_version: probe.me3_version.as_deref(),
             library: &ids,
             bound_save: bound_save.as_ref(),
+            save_problem: self.save_problem(probe, bound_save.as_ref()),
             game_running: self.game_running(probe),
         };
         let (readiness, issues) = verify_pack(&pack.manifest, &input);

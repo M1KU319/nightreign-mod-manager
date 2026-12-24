@@ -106,7 +106,72 @@
     },
   };
 
+  // 演示夹具只有一个 Steam 账号。战绩保留在本次演示页面的内存中。
+  const matches = [];
+  let nextMatch = 1;
+  const matchMetric = (players, field) => {
+    const sum = players.reduce((n, p) => n + (p[field] ?? 0), 0);
+    const team = players.every(p => p[field] != null) ? sum : null;
+    const shares = players.map(p => team ? Math.floor(p[field] * 1000 / team) : null);
+    if (team) {
+      const rest = 1000 - shares.reduce((a, b) => a + b, 0);
+      players.map((p, i) => ({ i, rest: (p[field] * 1000) % team }))
+        .sort((a, b) => b.rest - a.rest).slice(0, rest).forEach(({ i }) => shares[i]++);
+    }
+    return {sum, team, shares};
+  };
+  const matchHistory = (steamId, savedId = null) => {
+    if (steamId !== snapshot.environment.saveAccount?.steamId) fail('save-account-changed', '请重新扫描存档');
+    const stats = { victories: 0, defeats: 0, abandoned: 0, personalDamage: 0, recordedMatches: 0, bestDamage: null, personalDamageTaken: 0, recordedTakenMatches: 0, bestDamageTaken: null };
+    const reports = matches.slice().sort((a, b) => b.finishedUnixMs - a.finishedUnixMs).map(record => {
+      const { players, outcome } = record.result;
+      stats[{ victory: 'victories', defeat: 'defeats', abandoned: 'abandoned' }[outcome]]++;
+      const self = players[0].damage;
+      if (self != null) {
+        stats.personalDamage += self;
+        stats.recordedMatches++;
+        stats.bestDamage = Math.max(stats.bestDamage ?? 0, self);
+      }
+      const taken = players[0].damageTaken;
+      if (taken != null) {
+        stats.personalDamageTaken += taken;
+        stats.recordedTakenMatches++;
+        stats.bestDamageTaken = Math.max(stats.bestDamageTaken ?? 0, taken);
+      }
+      const out = matchMetric(players, 'damage');
+      const incoming = matchMetric(players, 'damageTaken');
+      return {
+        record, recordedDamage: out.sum, teamDamage: out.team, sharesPermille: out.shares,
+        recordedDamageTaken: incoming.sum, teamDamageTaken: incoming.team, takenSharesPermille: incoming.shares,
+      };
+    });
+    return clone({ steamId, inboxDir: '演示页面不读取本地文件', matches: reports, stats, savedId });
+  };
   const commands = {
+    select_save_account: ({ request }) => {
+      if (request.steamId && request.steamId !== snapshot.environment.saveAccount?.steamId) {
+        fail('save-account-invalid', '演示页面只有一个账号');
+      }
+      return clone(snapshot);
+    },
+    match_history: ({ request }) => matchHistory(request.steamId),
+    save_match: ({ request }) => {
+      matchHistory(request.steamId);
+      const old = matches.find(r => r.matchId === request.matchId);
+      if (request.matchId && !old) fail('match-not-found', '找不到这条战绩');
+      const record = old || { matchId: 'manual-' + nextMatch++, source: 'manual' };
+      record.finishedUnixMs = request.finishedUnixMs ?? record.finishedUnixMs ?? now();
+      record.result = clone(request.result);
+      if (!old) matches.unshift(record);
+      return matchHistory(request.steamId, record.matchId);
+    },
+    delete_match: ({ request }) => {
+      matchHistory(request.steamId);
+      const index = matches.findIndex(r => r.matchId === request.matchId);
+      if (index < 0) fail('match-not-found', '找不到这条战绩');
+      matches.splice(index, 1);
+      return matchHistory(request.steamId);
+    },
     snapshot: () => clone(snapshot),
     pack_detail: ({ request }) => clone(detail(request.packId)),
     set_mod_enabled: ({ request }) => {

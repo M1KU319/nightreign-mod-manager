@@ -99,3 +99,13 @@ fn error_text(value: JsValue) -> String {
         Err(_) => "宿主没有返回可读的错误".to_owned(),
     }
 }
+
+/// WebView 可能阻止访问剪贴板。等待 writeText 的 Promise 后再提示复制成功。
+pub async fn copy_text(text: &str) -> Result<(), JsValue> {
+    let navigator = Reflect::get(&js_sys::global(), &"navigator".into())?;
+    let clipboard = Reflect::get(&navigator, &"clipboard".into())?;
+    let write: Function = Reflect::get(&clipboard, &"writeText".into())?.dyn_into()?;
+    let promise = write.call1(&clipboard, &JsValue::from_str(text))?;
+    wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&promise)).await?;
+    Ok(())
+}

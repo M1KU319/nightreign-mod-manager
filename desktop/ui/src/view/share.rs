@@ -106,22 +106,8 @@ fn field_value(event: &web_sys::Event) -> String {
         .unwrap_or_default()
 }
 
-/// 写剪贴板；失败时不抛未处理的 Promise 拒绝，免得界面控制台报错。
-fn copy_to_clipboard(text: &str) -> bool {
-    let Ok(literal) = serde_json::to_string(text) else {
-        return false;
-    };
-    let script = format!(
-        "(() => {{ try {{ if (!navigator.clipboard || !navigator.clipboard.writeText) return false; navigator.clipboard.writeText({literal}).catch(function () {{}}); return true; }} catch (error) {{ return false; }} }})()"
-    );
-    js_sys::eval(&script)
-        .ok()
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
-}
-
 #[component]
-pub(super) fn Share() -> impl IntoView {
+pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
     let packs = RwSignal::new(Vec::<PackSummary>::new());
     let pack_id = RwSignal::new(String::new());
     let share = RwSignal::new(None::<ShareCode>);
@@ -299,11 +285,14 @@ pub(super) fn Share() -> impl IntoView {
         let Some(value) = share.get_untracked() else {
             return;
         };
-        if copy_to_clipboard(&value.code) {
-            message.set(Some("分享码已复制到剪贴板".to_owned()));
-        } else {
-            message.set(Some("无法访问剪贴板：请手动选中分享码复制".to_owned()));
-        }
+        spawn_local(async move {
+            let hint = if ipc::copy_text(&value.code).await.is_ok() {
+                "分享码已复制到剪贴板"
+            } else {
+                "无法访问剪贴板，请手动选中分享码复制"
+            };
+            message.set(Some(hint.to_owned()));
+        });
     };
 
     let parse = move |_| {
@@ -410,7 +399,7 @@ pub(super) fn Share() -> impl IntoView {
                     }
                     AppEvent::NxmReceived { link } => nxm_link.set(Some(link)),
                     // 拖进窗口的文件：按当前计划导入。
-                    AppEvent::FilesDropped { paths } => import_paths(paths),
+                    AppEvent::FilesDropped { paths } if page.get_untracked() == "share" => import_paths(paths),
                     // key 或库变了（宿主通知）：重新取一次快照。
                     AppEvent::StateChanged { .. } => load_snapshot(),
                     _ => {}

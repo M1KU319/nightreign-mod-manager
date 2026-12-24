@@ -108,7 +108,11 @@ pub(super) fn Launch(
     };
     let hint = move || {
         let Some(detail) = detail.get() else {
-            return String::new();
+            return if snapshot.with(|s| s.as_ref().is_some_and(|s| s.packs.is_empty())) {
+                "还没有整合包。可以先到「存档」确认 Steam 账号，或到「战绩」记录对局。".to_owned()
+            } else {
+                String::new()
+            };
         };
         let summary = detail.summary;
         if summary.readiness == Readiness::Blocked {
@@ -268,8 +272,10 @@ fn Facts(environment: Environment) -> impl IntoView {
     let me3 = environment.me3.version.unwrap_or_else(|| "读不到".to_owned());
     let account = environment
         .save_account
-        .map(|account| account.steam_id)
-        .unwrap_or_else(|| "没有".to_owned());
+        .as_ref()
+        .map(|account| account.steam_id.clone())
+        .unwrap_or_else(|| "请到「存档」确认账号".to_owned());
+    let save_dir = environment.save_account.map(|a| a.dir);
     view! {
         <section class="panel">
             <h2>"环境"</h2>
@@ -290,6 +296,12 @@ fn Facts(environment: Environment) -> impl IntoView {
                     <dt>"存档账号"</dt>
                     <dd>{account}</dd>
                 </div>
+                {save_dir.map(|dir| view! {
+                    <div>
+                        <dt>"存档目录"</dt>
+                        <dd style="overflow-wrap:anywhere;user-select:all">{dir}</dd>
+                    </div>
+                })}
                 <div>
                     <dt>"数据目录"</dt>
                     <dd style="overflow-wrap:anywhere">{environment.data_dir}</dd>

@@ -16,14 +16,17 @@
 //! 之后新增的板块同样各开一个文件：`library`（Mod 库落盘）、`install`（分享与安装）、
 //! `browse`（N 网浏览）。
 
+mod accounts;
 mod browse;
 mod launch;
 pub(crate) mod install;
+mod matches;
 mod packs;
 mod saves;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+use accounts::{display_account, SaveScan};
 use saves::save_facts;
 
 use std::{
@@ -36,7 +39,7 @@ use std::{
 };
 
 use nightferry_contract::{
-    AppError, AppEvent, Environment, GameStatus, Issue, Me3Status, Readiness, SaveAccount, SaveEntry, SaveRole,
+    AppError, AppEvent, Environment, GameStatus, Issue, Me3Status, Readiness, SaveEntry, SaveRole,
     Severity, Snapshot,
 };
 use nightferry_domain::{
@@ -71,8 +74,14 @@ pub struct Host {
     packs: Vec<PackState>,
     library: Arc<dyn Library>,
     state: State,
+    /// 最近一次展示给界面的目录。任何写操作都要重新核对。
+    current_account: Option<nightferry_platform::SaveAccount>,
+    manual_steam_id: Option<String>,
+    last_discovery: Option<nightferry_contract::SaveDiscovery>,
+    matches: matches::MatchWatcher,
     /// 状态文件；`None` 表示不落盘（演示宿主）。
     state_file: Option<PathBuf>,
+    state_read_error: Option<String>,
     /// 整合包目录（`<数据目录>/packs`）；`None` 表示清单不写回磁盘（演示宿主）。
     packs_dir: Option<PathBuf>,
     /// 正在运行的 me3 进程，按出发顺序排列；它们退出后出发记录才算结束。
@@ -99,6 +108,10 @@ impl Host {
             })
             .collect();
         Self {
+            current_account: SaveScan::read(platform.as_ref(), None).selected,
+            manual_steam_id: None,
+            last_discovery: None,
+            matches: matches::MatchWatcher::default(),
             platform: Arc::from(platform),
             sample,
             packs,
@@ -108,6 +121,7 @@ impl Host {
                 ..State::default()
             },
             state_file: None,
+            state_read_error: None,
             packs_dir: None,
             children: Vec::new(),
             notifier: Arc::new(|_| {}),
@@ -180,10 +194,14 @@ impl Host {
 
     /// 把绑定、待创建的存档、备份和出发记录存到 `path`；文件已存在时先读回来。
     pub fn with_state_file(mut self, path: PathBuf) -> Self {
-        if let Ok(text) = fs::read_to_string(&path) {
-            if let Ok(state) = serde_json::from_str::<State>(&text) {
-                self.state = state;
-            }
+        self.state_read_error = None;
+        match fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<State>(&text) {
+                Ok(state) => self.state = state,
+                Err(error) => self.state_read_error = Some(error.to_string()),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => self.state_read_error = Some(error.to_string()),
         }
         // 清单可能已经变了：只保留还存在的整合包和合法的存档名。
         let ids: BTreeSet<String> = self
@@ -191,12 +209,14 @@ impl Host {
             .iter()
             .map(|pack| pack.manifest.pack.id.as_str().to_owned())
             .collect();
-        self.state.bindings.retain(|pack_id, save| {
-            ids.contains(pack_id) && SaveName::parse(save).is_ok_and(|name| !name.is_vanilla())
-        });
-        self.state
-            .pending
-            .retain(|name, _| SaveName::parse(name).is_ok());
+        self.state_file = Some(path);
+        self.migrate_legacy_saves();
+        for account in self.state.accounts.values_mut() {
+            account.bindings.retain(|pack_id, save| {
+                ids.contains(pack_id) && SaveName::parse(save).is_ok_and(|name| !name.is_vanilla())
+            });
+            account.pending.retain(|name, _| SaveName::parse(name).is_ok());
+        }
         if self
             .state
             .active_pack_id
@@ -205,7 +225,6 @@ impl Host {
         {
             self.state.active_pack_id = self.packs.first().map(|pack| pack.manifest.pack.id.as_str().to_owned());
         }
-        self.state_file = Some(path);
         self
     }
 
@@ -224,22 +243,31 @@ impl Host {
 
     /// 有没有需要定时查看的东西：正在运行的 me3，或者还没落盘的存档。
     pub fn has_watchers(&self) -> bool {
-        !self.children.is_empty() || !self.state.pending.is_empty()
+        !self.children.is_empty() || !self.save_data().pending.is_empty()
     }
 
     /// 界面启动时、以及收到 `stateChanged` 事件后，一次取回的全量状态。
     pub fn snapshot(&mut self) -> Snapshot {
+        self.snapshot_for(self.scan_accounts())
+    }
+
+    fn snapshot_for(&mut self, mut scan: SaveScan) -> Snapshot {
         self.reap_launches();
-        let probe = self.probe();
-        if self.prune_pending(probe.save_dir.as_deref()) {
-            self.persist();
-        }
+        self.last_discovery = Some(scan.info.clone());
+        let slots = match scan.selected.as_ref().map(|account| save_facts(&account.dir)) {
+            Some(Ok(facts)) => scan_saves(&facts),
+            Some(Err(error)) => {
+                scan.info.error = Some(error.message);
+                scan.selected = None;
+                Vec::new()
+            }
+            None => Vec::new(),
+        };
+        self.manual_steam_id = scan.info.manual_steam_id.clone();
+        self.current_account = scan.selected.clone();
+        let probe = self.probe_for(scan);
+        let changed = self.prune_pending(probe.save_dir.as_deref());
         let running = self.game_running(&probe);
-        let slots = probe
-            .save_dir
-            .as_deref()
-            .map(|dir| scan_saves(&save_facts(dir)))
-            .unwrap_or_default();
         let mut saves: Vec<SaveEntry> = slots
             .iter()
             .map(|slot| {
@@ -255,7 +283,7 @@ impl Host {
             })
             .collect();
         let pending: Vec<(String, i64)> = self
-            .state
+            .save_data()
             .pending
             .iter()
             .filter(|(name, _)| !slots.iter().any(|slot| slot.name.as_str() == name.as_str()))
@@ -265,7 +293,7 @@ impl Host {
             saves.push(self.save_entry(&name, false, 0, created_unix_ms, false, running, true));
         }
         let names: BTreeSet<String> = saves.iter().map(|save| save.file_name.clone()).collect();
-        if self.prune_tags(&names) {
+        if self.prune_tags(&names) || changed {
             self.persist();
         }
         // 原版存档排第一，其余按文件名排序。
@@ -278,7 +306,7 @@ impl Host {
             packs: self.packs.iter().map(|pack| self.summarize(pack, &probe).0).collect(),
             environment: probe.environment,
             saves,
-            backups: self.state.backups.clone(),
+            backups: self.save_data().backups.clone(),
             active_pack_id: self.state.active_pack_id.clone(),
             recent_launches: self.state.launches.clone(),
             sample: self.sample,
@@ -286,14 +314,25 @@ impl Host {
     }
 
     fn probe(&self) -> Probe {
+        let mut scan = self.scan_accounts();
+        if scan.selected.as_ref().map(|a| (&a.steam_id, &a.dir))
+            != self.current_account.as_ref().map(|a| (&a.steam_id, &a.dir))
+        {
+            scan.selected = None;
+            scan.info.error = Some("存档位置已变化，请重新扫描".into());
+        }
+        self.probe_for(scan)
+    }
+
+    fn probe_for(&self, scan: SaveScan) -> Probe {
         let game = self.platform.locate_game().ok().flatten();
         let game_version = game
             .as_ref()
             .and_then(|game| self.platform.game_version(game).ok().flatten());
         let me3 = self.platform.locate_me3().ok().flatten();
         let me3_version = me3.as_ref().and_then(|me3| me3.version.clone());
-        let game_running = self.platform.is_game_running().unwrap_or(false);
-        let account = self.platform.save_accounts().ok().and_then(|accounts| accounts.into_iter().next());
+        let game_running = self.game_running_now();
+        let account = scan.selected;
         let save_dir = account.as_ref().map(|account| account.dir.clone());
 
         let environment = Environment {
@@ -316,11 +355,8 @@ impl Host {
             },
             // N 网限流等字段要等接入 nexus crate 之后才有内容；这里先反映安装线掌握的 key 状态。
             nexus: self.nexus_status(),
-            save_account: account.map(|account| SaveAccount {
-                steam_id: account.steam_id,
-                dir: account.dir.to_string_lossy().into_owned(),
-                vanilla_present: account.has_vanilla_save,
-            }),
+            save_account: account.as_ref().map(display_account),
+            save_discovery: scan.info,
         };
         Probe {
             environment,
@@ -336,28 +372,25 @@ impl Host {
         probe.game_running || !self.children.is_empty()
     }
     fn game_running_now(&self) -> bool {
-        self.platform.is_game_running().unwrap_or(false) || !self.children.is_empty()
+        self.platform.is_game_running().unwrap_or(true) || !self.children.is_empty()
     }
     fn emit(&self, event: AppEvent) {
         (self.notifier)(event);
     }
-    fn persist(&self) {
-        let Some(path) = &self.state_file else {
-            return;
-        };
-        let written = serde_json::to_vec_pretty(&self.state)
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| {
-                if let Some(parent) = path.parent() {
-                    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-                }
-                fs::write(path, bytes).map_err(|error| error.to_string())
-            });
-        if let Err(error) = written {
-            eprintln!("夜渡：无法保存状态到 {}：{error}", path.display());
+    fn persist_state(&self) -> Result<(), AppError> {
+        let Some(path) = &self.state_file else { return Ok(()) };
+        if let Some(error) = &self.state_read_error {
+            return Err(app_error("state-unreadable", format!("无法读取原来的状态，已停止覆盖 {}。{error}", path.display())));
         }
+        let bytes = serde_json::to_vec_pretty(&self.state).map_err(|e| app_error("state-invalid", e.to_string()))?;
+        crate::state::write_json(path, &bytes).map_err(|e| io_error("无法保存本地状态", e))
     }
 
+    fn persist(&self) {
+        if let Err(error) = self.persist_state() {
+            eprintln!("夜渡：{}", error.message);
+        }
+    }
 }
 
 pub(crate) fn platform_error(error: PlatformError) -> AppError {

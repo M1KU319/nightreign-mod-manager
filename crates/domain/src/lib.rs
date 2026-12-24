@@ -14,6 +14,7 @@
 pub mod ids;
 pub mod library;
 pub mod manifest;
+pub mod matches;
 pub mod plan;
 pub mod profile;
 pub mod save;
@@ -30,4 +31,4 @@ pub use plan::{plan_install, InstallMode, PlanAction, PlanItem, PlanSummary};
 pub use profile::{Me3Profile, ProfileNative, ProfilePackage, ResolvedMod, START_ONLINE};
 pub use save::{scan_saves, SaveFileFact, SaveName, SaveNameError, SaveSlot, VANILLA_SAVE};
 pub use share::{decode_share_code, encode_share_code, ShareError, SHARE_PREFIX};
-pub use verify::{verify_pack, Issue, Readiness, Severity, VerifyInput};
+pub use verify::{verify_pack, Issue, Readiness, SaveProblem, Severity, VerifyInput};

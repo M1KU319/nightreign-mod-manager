@@ -20,7 +20,7 @@ use crate::{
     fixture::parse_version_output,
     valve::{
         find_game_in_libraries, libraries_from_steam_root, read_game_version,
-        scan_save_accounts,
+        scan_save_accounts, steam_id64,
     },
     GameInstall, LaunchOptions, Me3Install, Platform, PlatformError, SaveAccount,
     ME3_REGISTRY_KEY,
@@ -67,9 +67,28 @@ impl Platform for WindowsPlatform {
         read_game_version(&game.appmanifest)
     }
 
+    fn save_root(&self) -> Option<PathBuf> {
+        std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .map(PathBuf::from)
+                    .filter(|dir| dir.is_absolute())
+                    .map(|dir| dir.join("AppData").join("Roaming"))
+            })
+            .map(|dir| dir.join("Nightreign"))
+    }
+
+    fn active_steam_id(&self) -> Option<String> {
+        let active = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Valve\Steam\ActiveProcess")
+            .ok()?;
+        steam_id64(active.get_value::<u32, _>("ActiveUser").ok()?)
+    }
+
     fn save_accounts(&self) -> Result<Vec<SaveAccount>, PlatformError> {
-        let app_data = std::env::var_os("APPDATA").ok_or(PlatformError::NoUserDir)?;
-        scan_save_accounts(&PathBuf::from(app_data).join("Nightreign"))
+        scan_save_accounts(&self.save_root().ok_or(PlatformError::NoUserDir)?)
     }
 
     fn locate_me3(&self) -> Result<Option<Me3Install>, PlatformError> {

@@ -17,7 +17,7 @@ fn readiness_badge(readiness: Readiness) -> (&'static str, &'static str) {
 }
 
 #[component]
-pub(super) fn Packs() -> impl IntoView {
+pub(super) fn Packs(snapshot: RwSignal<Option<Snapshot>>) -> impl IntoView {
     let packs = RwSignal::new(Vec::<PackSummary>::new());
     let loaded = RwSignal::new(false);
     let preview_id = RwSignal::new(None::<String>);
@@ -30,7 +30,8 @@ pub(super) fn Packs() -> impl IntoView {
         spawn_local(async move {
             let request = object(&[("packId", JsValue::from_str(&pack_id))]);
             match invoke::<String>("pack_manifest", object(&[("request", request)])).await {
-                Ok(text) => preview.set(text),
+                Ok(text) if preview_id.get_untracked().as_ref() == Some(&pack_id) => preview.set(text),
+                Ok(_) => {},
                 Err(message) => {
                     preview.set(String::new());
                     error.set(Some(message));
@@ -42,18 +43,7 @@ pub(super) fn Packs() -> impl IntoView {
     let load_snapshot = Callback::new(move |()| {
         spawn_local(async move {
             match invoke::<Snapshot>("snapshot", JsValue::NULL).await {
-                Ok(snapshot) => {
-                    let preferred = preview_id
-                        .get_untracked()
-                        .filter(|id| snapshot.packs.iter().any(|pack| &pack.id == id))
-                        .or_else(|| snapshot.active_pack_id.clone())
-                        .or_else(|| snapshot.packs.first().map(|pack| pack.id.clone()));
-                    packs.set(snapshot.packs);
-                    loaded.set(true);
-                    if let Some(pack_id) = preferred {
-                        on_preview.run(pack_id);
-                    }
-                }
+                Ok(value) => snapshot.set(Some(value)),
                 Err(message) => {
                     loaded.set(true);
                     error.set(Some(message));
@@ -62,7 +52,23 @@ pub(super) fn Packs() -> impl IntoView {
         });
     });
 
-    Effect::new(move |_| load_snapshot.run(()));
+    // 使用外壳同一份快照，切换 Steam 账号时绑定与就绪状态一起更新。
+    Effect::new(move |_| {
+        let Some(value) = snapshot.get() else { return };
+        let preferred = preview_id
+            .get_untracked()
+            .filter(|id| value.packs.iter().any(|pack| &pack.id == id))
+            .or(value.active_pack_id)
+            .or_else(|| value.packs.first().map(|pack| pack.id.clone()));
+        packs.set(value.packs);
+        loaded.set(true);
+        if let Some(pack_id) = preferred {
+            on_preview.run(pack_id);
+        } else {
+            preview_id.set(None);
+            preview.set(String::new());
+        }
+    });
 
     view! {
         <div class="page-head">
@@ -123,6 +129,7 @@ pub(super) fn Packs() -> impl IntoView {
                                         pack.mod_count,
                                         pack.missing_count,
                                         pack.bound_save.clone(),
+                                        readiness_badge(pack.readiness),
                                     )
                                     let:pack
                                 >

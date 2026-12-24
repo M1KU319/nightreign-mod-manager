@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "steamId": "76561198000000000",
+  "matchId": "example-2026-03-04-01",
+  "finishedUnixMs": 1772590400000,
+  "result": {
+    "nightlord": "三头犬（示例）",
+    "outcome": "victory",
+    "durationSeconds": 1800,
+    "players": [
+      { "name": "自己", "nightfarer": "追踪者", "damage": 36000, "damageTaken": 2400 },
+      { "name": "队友 1", "nightfarer": "铁眼", "damage": 24000, "damageTaken": 1500 },
+      { "name": "队友 2", "nightfarer": "守护者", "damage": 12000, "damageTaken": 2100 }
+    ]
+  }
+}

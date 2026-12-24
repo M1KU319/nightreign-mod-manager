@@ -438,6 +438,7 @@ impl Host {
         }
         let data_dir = self.platform.app_data_dir().map_err(platform_error)?;
         let bound_save = self.bound_save(stored.manifest.pack.id.as_str());
+        let save_problem = self.save_problem(&self.probe(), bound_save.as_ref());
         let _ = self.install.take_plan(&request.plan_id);
 
         let job_id = self.install.next_id("job");
@@ -457,6 +458,7 @@ impl Host {
             nxm: receiver,
             data_dir,
             bound_save,
+            save_problem,
         };
         if let Err(error) = thread::Builder::new()
             .name("nightferry-install".to_owned())
@@ -531,6 +533,7 @@ struct InstallWorker {
     nxm: mpsc::Receiver<String>,
     data_dir: PathBuf,
     bound_save: Option<SaveName>,
+    save_problem: Option<nightferry_domain::SaveProblem>,
 }
 
 impl InstallWorker {
@@ -754,6 +757,7 @@ impl InstallWorker {
             me3_version: me3_version.as_deref(),
             library: &ids,
             bound_save: self.bound_save.as_ref(),
+            save_problem: self.save_problem,
             game_running,
         };
         let (readiness, issues) = verify_pack(&self.manifest, &input);

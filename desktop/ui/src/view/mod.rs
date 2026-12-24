@@ -1,4 +1,4 @@
-//! 六个视图：出发、存档、记录已经接上宿主，整合包、分享与安装、浏览先占位。
+//! 桌面视图、导航、事件与共享状态。
 //!
 //! 样式直接用原型 `design/` 里的 tokens.css 和 app.css，类名保持一致。
 //!
@@ -10,11 +10,12 @@
 mod browse;
 mod launch;
 mod logs;
+mod matches;
 mod packs;
 mod saves;
 mod share;
 
-use self::{browse::Browse, launch::Launch, logs::Logs, packs::Packs, saves::Saves, share::Share};
+use self::{browse::Browse, launch::Launch, logs::Logs, matches::Matches, packs::Packs, saves::Saves, share::Share};
 use leptos::{prelude::*, task::spawn_local};
 use nightferry_contract::{AppEvent, LaunchRecord, PackDetail, Snapshot};
 use wasm_bindgen::{JsCast, JsValue};
@@ -26,12 +27,13 @@ use crate::ipc::{self, invoke, object};
 const EVENT_NAME: &str = "nightferry://event";
 
 /// 第三个字段为真表示这一页需要 N 网授权：没有 key 时不出现在导航里。
-const PAGES: [(&str, &str, bool); 6] = [
+const PAGES: [(&str, &str, bool); 7] = [
     ("launch", "出发", false),
     ("saves", "存档", false),
     ("packs", "整合包", false),
     ("share", "分享与安装", false),
     ("browse", "浏览", true),
+    ("matches", "战绩", false),
     ("logs", "记录", false),
 ];
 
@@ -56,6 +58,24 @@ pub(super) fn optional(value: Option<String>) -> JsValue {
     match value {
         Some(value) => JsValue::from_str(&value),
         None => JsValue::NULL,
+    }
+}
+
+pub(super) fn account_id(snapshot: RwSignal<Option<Snapshot>>) -> Option<String> {
+    snapshot.with(|value| value.as_ref()?.environment.save_account.as_ref().map(|a| a.steam_id.clone()))
+}
+
+#[component]
+pub(super) fn CopyPath(path: String) -> impl IntoView {
+    let hint = RwSignal::new("复制路径");
+    view! {
+        <button type="button" class="ts-button quiet small copy-path" on:click=move |_| {
+            let value = path.clone();
+            spawn_local(async move {
+                let result = if ipc::copy_text(&value).await.is_ok() { "已复制" } else { "请手动选中路径复制" };
+                hint.try_set(result);
+            });
+        }>{move || hint.get()}</button>
     }
 }
 
@@ -92,6 +112,7 @@ pub fn App() -> impl IntoView {
     let selected = RwSignal::new(None::<String>);
     let page = RwSignal::new("launch");
     let message = RwSignal::new(None::<String>);
+    let settlement = RwSignal::new(None::<(String, Option<String>)>);
 
     // N 网授权是可选的：没有 key 时不出现浏览页。
     let nexus_authorized = move || {
@@ -131,21 +152,30 @@ pub fn App() -> impl IntoView {
         load_snapshot();
         spawn_local(async move {
             let _ = ipc::listen(EVENT_NAME, move |text| {
-                if let Ok(AppEvent::StateChanged { .. } | AppEvent::LaunchChanged { .. }) =
-                    serde_json::from_str::<AppEvent>(&text)
-                {
-                    load_snapshot();
-                    if let Some(pack_id) = selected.get_untracked() {
-                        load_detail(pack_id);
+                match serde_json::from_str::<AppEvent>(&text) {
+                    Ok(AppEvent::StateChanged { .. } | AppEvent::LaunchChanged { .. }) => {
+                        load_snapshot();
+                        if let Some(pack_id) = selected.get_untracked() {
+                            load_detail(pack_id);
+                        }
                     }
+                    Ok(AppEvent::Settlement { steam_id, match_id }) => settlement.set(Some((steam_id, match_id))),
+                    Ok(AppEvent::MatchImportFailed { steam_id, message: reason })
+                        if snapshot.with_untracked(|s| s.as_ref().and_then(|s| s.environment.save_account.as_ref()).is_some_and(|a| a.steam_id == steam_id)) =>
+                    {
+                        message.set(Some(reason));
+                    }
+                    _ => {}
                 }
             })
             .await;
         });
     });
 
-    // 选中的整合包变了，就取它的详情。
+    // 账号变化时，整合包即使没换也要刷新绑定和可启动状态。
+    let account = Memo::new(move |_| account_id(snapshot));
     Effect::new(move |_| {
+        account.track();
         if let Some(pack_id) = selected.get() {
             load_detail(pack_id);
         }
@@ -198,8 +228,12 @@ pub fn App() -> impl IntoView {
         let Some(pack_id) = selected.get_untracked() else {
             return;
         };
+        let steam_id = account.get_untracked().unwrap_or_default();
         spawn_local(async move {
-            let request = object(&[("packId", JsValue::from_str(&pack_id))]);
+            let request = object(&[
+                ("packId", JsValue::from_str(&pack_id)),
+                ("steamId", JsValue::from_str(&steam_id)),
+            ]);
             match invoke::<LaunchRecord>("launch", object(&[("request", request)])).await {
                 Ok(record) => message.set(Some(format!("已出发：{} · {}", record.pack_name, record.save_file))),
                 Err(error) => message.set(Some(error)),
@@ -277,10 +311,10 @@ pub fn App() -> impl IntoView {
                     <Saves snapshot=snapshot selected=selected message=message />
                 </section>
                 <section class="view" data-single id="view-packs" data-view="packs" aria-label="整合包" hidden=move || page.get() != "packs">
-                    <Packs />
+                    <Packs snapshot=snapshot />
                 </section>
                 <section class="view" data-single id="view-share" data-view="share" aria-label="分享与安装" hidden=move || page.get() != "share">
-                    <Share />
+                    <Share page=page />
                 </section>
                 <section
                     class="view"
@@ -291,6 +325,9 @@ pub fn App() -> impl IntoView {
                     hidden=move || page.get() != "browse" || !nexus_authorized()
                 >
                     {move || nexus_authorized().then(|| view! { <Browse /> })}
+                </section>
+                <section class="view" data-single id="view-matches" data-view="matches" aria-label="战绩" hidden=move || page.get() != "matches">
+                    <Matches snapshot=snapshot page=page message=message settlement=settlement />
                 </section>
                 <section class="view" data-single id="view-logs" data-view="logs" aria-label="记录" hidden=move || page.get() != "logs">
                     <Logs snapshot=snapshot />

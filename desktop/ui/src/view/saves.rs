@@ -4,7 +4,7 @@ use leptos::{html, prelude::*, task::spawn_local};
 use nightferry_contract::{BackupEntry, PackSummary, SaveEntry, SaveRole, Snapshot};
 use wasm_bindgen::JsValue;
 
-use super::{format_bytes, format_time, optional, target_value};
+use super::{CopyPath, account_id, format_bytes, format_time, optional, target_value};
 use crate::ipc::{invoke, object, string_array};
 
 fn save_note(save: &SaveEntry) -> &'static str {
@@ -28,6 +28,19 @@ pub(super) fn Saves(
     let bind = RwSignal::new(None::<String>);
     let name = RwSignal::new(String::new());
 
+    let account = Memo::new(move |_| account_id(snapshot));
+    let dialog_account = RwSignal::new(None::<String>);
+    Effect::new(move |_| {
+        let id = account.get();
+        if id != dialog_account.get_untracked() {
+            if let Some(dialog) = dialog.get() && dialog.open() {
+                dialog.close();
+            }
+            name.set(String::new());
+            base.set(String::new());
+            dialog_account.set(id);
+        }
+    });
     let locked = move || {
         snapshot
             .get()
@@ -40,10 +53,12 @@ pub(super) fn Saves(
     let disk_saves = move || saves().into_iter().filter(|save| !save.pending).collect::<Vec<_>>();
 
     let load_name = move |bind_to_pack_id: Option<String>| {
+        let steam_id = account.get_untracked();
         spawn_local(async move {
-            let request = object(&[("bindToPackId", optional(bind_to_pack_id))]);
+            let request = object(&[("steamId", optional(steam_id.clone())), ("bindToPackId", optional(bind_to_pack_id.clone()))]);
             match invoke::<String>("next_save_name", object(&[("request", request)])).await {
-                Ok(value) => name.set(value),
+                Ok(value) if steam_id == account.get_untracked() && bind_to_pack_id == bind.get_untracked() => name.set(value),
+                Ok(_) => {},
                 Err(error) => message.set(Some(error)),
             }
         });
@@ -60,8 +75,10 @@ pub(super) fn Saves(
     };
 
     let create = move |()| {
+        let steam_id = dialog_account.get_untracked();
         spawn_local(async move {
             let request = object(&[
+                ("steamId", optional(steam_id)),
                 ("baseFile", JsValue::from_str(&base.get_untracked())),
                 ("bindToPackId", optional(bind.get_untracked())),
             ]);
@@ -81,8 +98,10 @@ pub(super) fn Saves(
         let Some(pack_id) = pack_id else {
             return;
         };
+        let steam_id = account.get_untracked();
         spawn_local(async move {
             let request = object(&[
+                ("steamId", optional(steam_id)),
                 ("packId", JsValue::from_str(&pack_id)),
                 ("saveFile", optional(save_file)),
             ]);
@@ -94,8 +113,9 @@ pub(super) fn Saves(
     };
 
     let backup = move |file_name: String| {
+        let steam_id = account.get_untracked();
         spawn_local(async move {
-            let request = object(&[("fileName", JsValue::from_str(&file_name))]);
+            let request = object(&[("steamId", optional(steam_id)), ("fileName", JsValue::from_str(&file_name))]);
             match invoke::<Snapshot>("backup_save", object(&[("request", request)])).await {
                 Ok(value) => snapshot.set(Some(value)),
                 Err(error) => message.set(Some(error)),
@@ -104,8 +124,9 @@ pub(super) fn Saves(
     };
 
     let restore = move |backup_id: String| {
+        let steam_id = account.get_untracked();
         spawn_local(async move {
-            let request = object(&[("backupId", JsValue::from_str(&backup_id))]);
+            let request = object(&[("steamId", optional(steam_id)), ("backupId", JsValue::from_str(&backup_id))]);
             match invoke::<Snapshot>("restore_backup", object(&[("request", request)])).await {
                 Ok(value) => snapshot.set(Some(value)),
                 Err(error) => message.set(Some(error)),
@@ -114,8 +135,10 @@ pub(super) fn Saves(
     };
 
     let set_tags = move |file_name: String, tags: Vec<String>| {
+        let steam_id = account.get_untracked();
         spawn_local(async move {
             let request = object(&[
+                ("steamId", optional(steam_id)),
                 ("fileName", JsValue::from_str(&file_name)),
                 ("tags", string_array(&tags)),
             ]);
@@ -130,13 +153,13 @@ pub(super) fn Saves(
         <div class="page-head">
             <div>
                 <h1>"存档"</h1>
-                <p>"存档目录是 %APPDATA%\\Nightreign\\<SteamID>\\，整个目录被 Steam 云同步。每个版本一个独立文件名，不做原地覆盖。"</p>
+                <p>"每个 Steam 账号独立管理存档、绑定和备份。请在退出游戏后操作文件。"</p>
             </div>
             <div class="tools">
                 <button
                     class="ts-button"
                     id="saves-new"
-                    disabled=locked
+                    disabled=move || locked() || disk_saves().is_empty()
                     on:click=move |_| {
                         let first = disk_saves().first().map(|save| save.file_name.clone()).unwrap_or_default();
                         open_dialog(first);
@@ -146,6 +169,7 @@ pub(super) fn Saves(
                 </button>
             </div>
         </div>
+        <SaveLocation snapshot=snapshot message=message />
         {move || {
             locked().then(|| {
                 view! {
@@ -176,6 +200,7 @@ pub(super) fn Saves(
                         each=saves
                         key=move |save: &SaveEntry| {
                             (
+                                account.get(),
                                 save.file_name.clone(),
                                 save.bound_pack_id.clone(),
                                 save.writable,
@@ -450,11 +475,113 @@ pub(super) fn Saves(
                     >
                         "取消"
                     </button>
-                    <button type="submit" class="ts-button" id="new-save-create">
+                    <button type="submit" class="ts-button" id="new-save-create" disabled=move || locked() || name.get().is_empty() || account.get().is_none()>
                         "创建"
                     </button>
                 </div>
             </form>
         </dialog>
+    }
+}
+
+#[component]
+fn SaveLocation(
+    snapshot: RwSignal<Option<Snapshot>>,
+    message: RwSignal<Option<String>>,
+) -> impl IntoView {
+    let busy = RwSignal::new(false);
+    let scan = move |selection: Option<String>| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        message.set(None);
+        spawn_local(async move {
+            let result = if let Some(id) = selection {
+                let request = object(&[("steamId", optional((!id.is_empty()).then_some(id)))]);
+                invoke::<Snapshot>("select_save_account", object(&[("request", request)])).await
+            } else {
+                invoke::<Snapshot>("snapshot", JsValue::NULL).await
+            };
+            match result {
+                Ok(value) => snapshot.set(Some(value)),
+                Err(error) => message.set(Some(error)),
+            }
+            busy.set(false);
+        });
+    };
+
+    view! {
+        <section class="panel save-location" aria-labelledby="save-location-title">
+            <div class="save-location-head">
+                <h2 id="save-location-title">"Steam 存档位置"</h2>
+                <button class="ts-button quiet small" id="saves-scan" disabled=move || busy.get()
+                    on:click=move |_| scan(None)>
+                    {move || if busy.get() { "正在扫描…" } else { "重新扫描" }}
+                </button>
+            </div>
+            {move || snapshot.get().map(|snapshot| {
+                let env = snapshot.environment;
+                let info = env.save_discovery;
+                let current = env.save_account;
+                let (tone, state) = match (&current, &info.active_steam_id, &info.manual_steam_id) {
+                    (_, _, _) if info.error.is_some() => ("bad", "扫描失败"),
+                    (Some(_), Some(_), _) => ("ok", "已匹配 Steam 登录账号"),
+                    (Some(_), _, Some(_)) => ("ok", "手动选择"),
+                    (Some(_), _, _) => ("ok", "自动识别 · 唯一账号"),
+                    (None, Some(_), _) => ("warn", "当前账号没有存档目录"),
+                    (None, _, Some(_)) => ("warn", "所选目录已失效"),
+                    (None, _, _) if info.accounts.is_empty() => ("warn", "未发现存档"),
+                    _ => ("warn", "请选择账号"),
+                };
+                let path = current.as_ref().map(|a| a.dir.clone()).or(info.root)
+                    .unwrap_or_else(|| r"%APPDATA%\Nightreign".to_owned());
+                let id = current.as_ref().map(|a| a.steam_id.clone()).or(info.active_steam_id.clone());
+                let can_select = info.active_steam_id.is_none() && (info.accounts.len() > 1 || info.manual_steam_id.is_some());
+                let hint = if let Some(error) = info.error {
+                    Some(error)
+                } else if current.is_none() && can_select {
+                    Some("选择要管理的账号，或登录 Steam 后重新扫描。".to_owned())
+                } else if current.is_none() || current.as_ref().is_some_and(|a| !a.vanilla_present) {
+                    Some("未找到本账号的 NR0000.sl2。请用该账号启动原版游戏并存档，退出后重新扫描。".to_owned())
+                } else if can_select {
+                    Some("手动选择仅在本次运行有效。出发前请登录对应的 Steam 账号并重新扫描。".to_owned())
+                } else {
+                    None
+                };
+                view! {
+                    <div class="save-id" role="status">
+                        <span class="tag" data-tone=tone>{state}</span>
+                        {id.map(|id| view! { <span class="mono">{format!("SteamID64  {id}")}</span> })}
+                        {can_select.then(|| {
+                            let chosen = current.as_ref().map(|a| a.steam_id.clone()).unwrap_or_default();
+                            view! {
+                                <select id="saves-account" aria-label="存档账号" disabled=move || busy.get()
+                                    on:change=move |event| scan(Some(target_value(&event)))>
+                                    <option value="" selected=chosen.is_empty()>"自动识别"</option>
+                                    {info.accounts.into_iter().map(|a| {
+                                        let label = if a.vanilla_present { "有原版存档" } else { "无原版存档" };
+                                        view! {
+                                            <option value=a.steam_id.clone() selected=a.steam_id == chosen>
+                                                {format!("{} · {label}", a.steam_id)}
+                                            </option>
+                                        }
+                                    }).collect_view()}
+                                </select>
+                            }
+                        })}
+                    </div>
+                    <div class="save-path">
+                        <span>{if current.is_some() { "存档目录" } else { "扫描目录" }}</span>
+                        <code id="saves-path" class="mono">{path.clone()}</code>
+                        <CopyPath path=path />
+                    </div>
+                    {hint.map(|text| view! { <p>{text}</p> })}
+                    {info.has_unassigned_data.then(|| view! {
+                        <p class="hint">"旧版有无法确认账号的记录，已保留在数据目录。未归属的备份不会用于还原。"</p>
+                    })}
+                }
+            })}
+        </section>
     }
 }

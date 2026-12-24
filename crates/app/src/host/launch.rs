@@ -73,6 +73,7 @@ impl Host {
             detail: None,
         };
         self.children.push(child);
+        self.watch_match_session();
         self.state.launches.insert(0, record.clone());
         self.state.launches.truncate(MAX_LAUNCH_RECORDS);
         self.state.active_pack_id = Some(request.pack_id.clone());
@@ -93,6 +94,7 @@ impl Host {
         let dir = self.probe().save_dir;
         if self.prune_pending(dir.as_deref()) {
             self.persist();
+            self.emit(AppEvent::StateChanged { reason: "save-created-on-disk".into() });
         }
     }
 
@@ -191,6 +193,9 @@ impl Host {
                 }
             }
         }
+        if exits.is_empty() {
+            return;
+        }
         for code in exits {
             let Some(record) = self
                 .state
@@ -206,9 +211,6 @@ impl Host {
             };
             let record = record.clone();
             self.emit(AppEvent::LaunchChanged { record });
-        }
-        if !self.children.is_empty() {
-            return;
         }
         self.persist();
     }

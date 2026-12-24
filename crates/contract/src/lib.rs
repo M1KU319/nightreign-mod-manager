@@ -10,6 +10,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod matches;
+pub use matches::*;
+
 /// 界面启动时、以及收到 `stateChanged` 事件后，一次取回的全量状态。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +39,20 @@ pub struct Environment {
     pub me3: Me3Status,
     pub nexus: NexusStatus,
     pub save_account: Option<SaveAccount>,
+    #[serde(default)]
+    pub save_discovery: SaveDiscovery,
+}
+
+/// 扫描到的存档位置。SteamID64 必须以字符串穿过 JavaScript，避免精度丢失。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SaveDiscovery {
+    pub root: Option<String>,
+    pub accounts: Vec<SaveAccount>,
+    pub active_steam_id: Option<String>,
+    pub manual_steam_id: Option<String>,
+    pub error: Option<String>,
+    pub has_unassigned_data: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -319,6 +336,9 @@ pub enum AppEvent {
         message: Option<String>,
     },
     LaunchChanged { record: LaunchRecord },
+    /// 有战绩时打开结算详情。没有战绩时仅提示补录，不根据进程退出猜测输赢。
+    Settlement { steam_id: String, match_id: Option<String> },
+    MatchImportFailed { steam_id: String, message: String },
     /// 浏览器把 `nxm://` 链接交给了本程序。
     NxmReceived { link: String },
     /// 安装任务全部完成后按 `verify_pack` 做的一致性校验结果。
@@ -336,6 +356,22 @@ pub enum AppEvent {
 #[serde(rename_all = "camelCase")]
 pub struct PackRequest {
     pub pack_id: String,
+}
+
+/// 只允许选择扫描到的账号。空值恢复自动识别。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectSaveAccountRequest {
+    pub steam_id: Option<String>,
+}
+
+/// 操作目标取自界面显示的账号，防止旧窗口或迟到的请求改写新账号的同名文件。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountRequest<T> {
+    pub steam_id: String,
+    #[serde(flatten)]
+    pub action: T,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

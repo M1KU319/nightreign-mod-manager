@@ -102,7 +102,17 @@ pub trait Platform: Send + Sync {
     /// 而 build id 同一更新在所有机器上相同，读不到时返回 `Ok(None)`。
     fn game_version(&self, game: &GameInstall) -> Result<Option<String>, PlatformError>;
 
-    /// 存档根目录（`%APPDATA%\Nightreign`）下按 Steam 账号分开的存档目录。
+    /// 存档根目录。即使游戏还没创建存档，也能提示用户到哪里查看。
+    fn save_root(&self) -> Option<PathBuf> {
+        None
+    }
+
+    /// Steam 客户端报告的当前账号，未登录或读不到时不猜测上次登录的用户。
+    fn active_steam_id(&self) -> Option<String> {
+        None
+    }
+
+    /// 存档根目录下按 Steam 账号分开的存档目录。
     fn save_accounts(&self) -> Result<Vec<SaveAccount>, PlatformError>;
 
     /// 找 me3：先看注册表里的安装目录，再看 PATH。版本读不到时 `version` 为 `None`。

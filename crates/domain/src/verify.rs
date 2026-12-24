@@ -34,6 +34,14 @@ pub struct Issue {
     pub hint: Option<String>,
 }
 
+/// me3 只能指定文件名，不能代替 Steam 切换账号或补回丢失的独立存档。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveProblem {
+    NoAccount,
+    LoginRequired,
+    MissingFile,
+}
+
 /// 校验需要的外部事实。
 #[derive(Debug, Clone, Copy)]
 pub struct VerifyInput<'a> {
@@ -45,6 +53,7 @@ pub struct VerifyInput<'a> {
     pub library: &'a BTreeSet<BlobId>,
     /// 整合包绑定的存档。
     pub bound_save: Option<&'a SaveName>,
+    pub save_problem: Option<SaveProblem>,
     pub game_running: bool,
 }
 
@@ -113,22 +122,34 @@ pub fn verify_pack(manifest: &PackManifest, input: &VerifyInput<'_>) -> (Readine
         }
     }
 
-    match input.bound_save {
-        None => issues.push(issue(
+    match (input.save_problem, input.bound_save) {
+        (Some(SaveProblem::NoAccount), _) => issues.push(issue(
+            "save-account-missing", Severity::Blocker, None,
+            "尚未确认 Steam 存档位置".into(), "到「存档」重新扫描并确认账号",
+        )),
+        (Some(SaveProblem::LoginRequired), _) => issues.push(issue(
+            "save-login-required", Severity::Blocker, None,
+            "此电脑有多个存档账号，无法确认 Steam 当前用户".into(), "登录对应的 Steam 账号并重新扫描后再出发",
+        )),
+        (Some(SaveProblem::MissingFile), _) => issues.push(issue(
+            "save-missing", Severity::Blocker, None,
+            "当前账号下找不到绑定的存档或创建它所需的底本".into(), "请检查存档位置并重新绑定",
+        )),
+        (None, None) => issues.push(issue(
             "save-unbound",
             Severity::Blocker,
             None,
             "整合包没有绑定存档".into(),
             "带 Mod 进入游戏会写进原版存档；先为它新建一个存档",
         )),
-        Some(save) if save.is_vanilla() => issues.push(issue(
+        (None, Some(save)) if save.is_vanilla() => issues.push(issue(
             "save-vanilla",
             Severity::Blocker,
             Some(save.as_str().to_owned()),
             "整合包绑定的是原版存档".into(),
             "原版存档只读；请改绑一个 Mod 存档",
         )),
-        Some(_) => {}
+        (None, Some(_)) => {}
     }
 
     if input.game_running {
@@ -244,6 +265,7 @@ file_id = 22
             me3_version: Some("0.14.0"),
             library,
             bound_save: Some(save),
+            save_problem: None,
             game_running: false,
         }
     }

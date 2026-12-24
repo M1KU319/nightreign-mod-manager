@@ -21,8 +21,9 @@
 | 板块 | 宿主 | 壳命令 | 界面页面 |
 |---|---|---|---|
 | 整合包与 Mod 库 | `crates/app/src/library.rs`、`host/packs.rs` | `commands/packs.rs` | `view/packs.rs` |
-| 存档隔离 | `host/saves.rs` | `commands/saves.rs` | `view/saves.rs` |
+| 存档隔离 | `host/accounts.rs`、`host/saves.rs` | `commands/saves.rs` | `view/saves.rs` |
 | 启动 | `host/launch.rs` | `commands/launch.rs` | `view/launch.rs` |
+| 战绩 | `host/matches.rs`、`crates/domain/src/matches.rs` | `commands/matches.rs` | `view/matches/` |
 | 记录 | 宿主的快照里 | — | `view/logs.rs` |
 | 分享与安装 | `host/install.rs`（待建） | `commands/install.rs`（待建） | `view/share.rs` |
 | 浏览 | `host/browse.rs`（待建） | `commands/browse.rs`（待建） | `view/browse.rs` |

@@ -48,6 +48,7 @@ fn main() {
             commands::packs::set_mod_enabled,
             commands::packs::move_mod,
             commands::packs::pack_manifest,
+            commands::saves::select_save_account,
             commands::saves::next_save_name,
             commands::saves::create_save,
             commands::saves::bind_save,
@@ -55,6 +56,9 @@ fn main() {
             commands::saves::restore_backup,
             commands::saves::set_save_tags,
             commands::launch::launch,
+            commands::matches::match_history,
+            commands::matches::save_match,
+            commands::matches::delete_match,
             commands::browse::browse_list,
             commands::install::share_code,
             commands::install::plan_install,
@@ -89,6 +93,8 @@ fn main() {
                 if host.has_watchers() {
                     host.poll_launches();
                 }
+                host.poll_save_accounts();
+                host.poll_matches();
             });
             Ok(())
         })
