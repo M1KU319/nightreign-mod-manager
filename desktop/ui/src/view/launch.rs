@@ -1,30 +1,12 @@
-//! 出发页：选整合包、看就绪程度、启停与排序 Mod、出发。
+//! 首页与模组页共用宿主返回的整合包详情。未加载时保持启动按钮禁用。
 
-use leptos::prelude::*;
+use leptos::{html, prelude::*};
 use nightferry_contract::{
-    Environment, Issue, ModKind, ModRow, ModSourceKind, ModState, PackDetail, PackSummary, Readiness, Severity,
-    Snapshot,
+    Environment, Issue, MatchHistory, ModKind, ModRow, ModSourceKind, ModState, PackDetail,
+    PackSummary, Readiness, Severity, Snapshot,
 };
 
-use super::target_checked;
-
-const RING_LENGTH: f64 = 2.0 * std::f64::consts::PI * 52.0;
-
-fn readiness_attr(readiness: Readiness) -> &'static str {
-    match readiness {
-        Readiness::Ready => "ready",
-        Readiness::Attention => "attention",
-        Readiness::Blocked => "blocked",
-    }
-}
-
-fn readiness_text(readiness: Readiness) -> &'static str {
-    match readiness {
-        Readiness::Ready => "可以出发",
-        Readiness::Attention => "可以出发，留意下面几项",
-        Readiness::Blocked => "现在不能出发",
-    }
-}
+use super::{matches::Recent, navigation::icon, target_checked, Page, Settlement};
 
 fn severity_attr(severity: Severity) -> &'static str {
     match severity {
@@ -42,10 +24,11 @@ fn severity_label(severity: Severity) -> &'static str {
     }
 }
 
-fn mod_state_text(state: ModState) -> &'static str {
-    match state {
-        ModState::Ready => "本地库已有",
+fn mod_state_text(row: &ModRow) -> &'static str {
+    match row.state {
+        ModState::Ready => "本地已有",
         ModState::Missing => "本地库没有",
+        ModState::Unverified if row.source == ModSourceKind::Bundled => "随包文件未校验",
         ModState::Unverified => "未声明哈希",
     }
 }
@@ -68,27 +51,10 @@ fn mod_detail(row: &ModRow) -> String {
     if let Some(sha256) = &row.sha256 {
         parts.push(format!("{}…", sha256.get(..12).unwrap_or(sha256)));
     }
-    parts.push(mod_state_text(row.state).to_owned());
+    parts.push(mod_state_text(row).to_owned());
     parts.join(" · ")
 }
 
-#[component]
-fn PackOption(pack: PackSummary, selected: RwSignal<Option<String>>, on_select: Callback<String>) -> impl IntoView {
-    let id = pack.id.clone();
-    let checked_id = id.clone();
-    view! {
-        <label>
-            <input
-                type="radio"
-                name="launch-pack"
-                value=id.clone()
-                prop:checked=move || selected.get().as_deref() == Some(checked_id.as_str())
-                on:change=move |_| on_select.run(id.clone())
-            />
-            {pack.name}
-        </label>
-    }
-}
 
 #[component]
 pub(super) fn Launch(
@@ -97,177 +63,246 @@ pub(super) fn Launch(
     selected: RwSignal<Option<String>>,
     on_select: Callback<String>,
     on_toggle: Callback<(u32, bool)>,
-    on_move: Callback<(u32, u32)>,
     on_launch: Callback<()>,
+    page: Page,
+    exchange: Callback<&'static str>,
+    history: RwSignal<Option<MatchHistory>>,
+    settlement: Settlement,
 ) -> impl IntoView {
-    let blocked = move || {
-        detail
-            .get()
-            .map(|detail| detail.summary.readiness == Readiness::Blocked)
-            .unwrap_or(true)
-    };
-    let hint = move || {
-        let Some(detail) = detail.get() else {
-            return if snapshot.with(|s| s.as_ref().is_some_and(|s| s.packs.is_empty())) {
-                "还没有整合包。可以先到「存档」确认 Steam 账号，或到「战绩」记录对局。".to_owned()
-            } else {
-                String::new()
-            };
-        };
-        let summary = detail.summary;
-        if summary.readiness == Readiness::Blocked {
-            let blocker = summary.issues.iter().find(|issue| issue.severity == Severity::Blocker);
-            return match blocker {
-                Some(issue) => format!("现在不能出发：{}", issue.message),
-                None => "现在不能出发".to_owned(),
-            };
+    let picker = NodeRef::<html::Dialog>::new();
+    let checks = NodeRef::<html::Dialog>::new();
+    let summary = Memo::new(move |_| detail.with(|d| d.as_ref().map(|d| d.summary.clone())));
+    let state = move || summary.with(|s| s.as_ref().map(|s| s.readiness));
+    let has_packs = move || snapshot.with(|s| s.as_ref().is_some_and(|s| !s.packs.is_empty()));
+    let save_account = Memo::new(move |_| snapshot.with(|s| s.as_ref()?.environment.save_account.clone()));
+    let bound = move || summary.with(|s| s.as_ref()?.bound_save.clone());
+    let close = move || {
+        for element in [picker, checks].into_iter().filter_map(|dialog| dialog.get()) {
+            if element.open() { element.close(); }
         }
-        format!(
-            "通过 me3 启动，start_online = false · 存档 {}",
-            summary.bound_save.unwrap_or_default()
-        )
     };
+    Effect::new(move |_| {
+        if page.get() != "launch" { close(); }
+    });
 
     view! {
-        <div class="ts-worktop">
-            <h1 class="title">{move || detail.get().map(|detail| detail.summary.name).unwrap_or_default()}</h1>
-            <div class="scope">
-                <span class="tag" data-tone="mod">"Mod 环境"</span>
-                {move || {
-                    match detail.get().and_then(|detail| detail.summary.bound_save) {
-                        Some(save) => view! { <span class="tag" data-tone="ok">{format!("存档 {save}")}</span> }.into_any(),
-                        None => view! { <span class="tag" data-tone="bad">"未绑定存档"</span> }.into_any(),
-                    }
-                }}
-            </div>
-            <div class="tools">
-                <div class="field">
-                    <span>"整合包"</span>
-                    <div class="segmented" role="radiogroup" aria-label="整合包">
-                        <For
-                            each=move || snapshot.get().map(|snapshot| snapshot.packs).unwrap_or_default()
-                            key=|pack: &PackSummary| pack.id.clone()
-                            let:pack
-                        >
-                            <PackOption pack=pack selected=selected on_select=on_select />
-                        </For>
-                    </div>
+        <section class="hero">
+            <div class="scene">
+                <img class="scene-art" src="preview/assets/cover.png" alt="" width="1672" height="941" />
+                <div class="eyebrow"><span></span>"ELDEN RING"<span></span></div>
+                <h1>"NIGHTREIGN"</h1>
+                <div class="launch-status">
+                    <button id="launch-checks" aria-haspopup="dialog" on:click=move |_| {
+                        if let Some(dialog) = checks.get() { let _ = dialog.show_modal(); }
+                    }>
+                        {move || match state() {
+                            Some(Readiness::Ready) => view! { <span class="green">{icon("ready",17)}"准备就绪"</span> }.into_any(),
+                            other => {
+                                let label = match other {
+                                    Some(Readiness::Blocked) => "暂时无法启动",
+                                    Some(_) => "查看启动提醒",
+                                    None if !has_packs() => "尚未安装整合包",
+                                    None => "正在检查",
+                                };
+                                view! { <span class="amber-text">{icon("alert",17)}{label}</span> }.into_any()
+                            }
+                        }}
+                        {icon("right", 14)}
+                    </button>
+                    <span>"离线模式，不连接官方服务器"</span>
+                </div>
+                <div class="actions launch-tools">
+                    <button id="launch-game" class="launch" disabled=move || !matches!(state(), Some(Readiness::Ready | Readiness::Attention))
+                        on:click=move |_| on_launch.run(())>{icon("play", 22)}"启动游戏"</button>
+                    <button class="hero-link" id="launch-share" on:click=move |_| exchange.run("send")>{icon("share",18)}"分享模组"</button>
+                    <button class="hero-link" id="launch-install" on:click=move |_| exchange.run("receive")>{icon("install",18)}"安装模组"</button>
                 </div>
             </div>
-            <div class="work">
-                {move || detail.get().map(|detail| view! { <Readiness summary=detail.summary /> })}
-                <ul class="checks">
-                    <For
-                        each=move || {
-                            detail
-                                .get()
-                                .map(|detail| detail.summary.issues)
-                                .unwrap_or_default()
-                        }
-                        key=|issue: &Issue| (issue.code.clone(), issue.subject.clone(), issue.message.clone())
-                        let:issue
-                    >
-                        <li data-severity=severity_attr(issue.severity)>
-                            <span>
-                                <b>{issue.subject.clone().unwrap_or_else(|| "出发前".to_owned())}</b>
-                                " "
-                                {issue.message.clone()}
-                            </span>
-                            <span class="state">{severity_label(issue.severity)}</span>
-                        </li>
-                    </For>
-                </ul>
-            </div>
-            <div class="actions">
-                <button class="ts-button" disabled=blocked on:click=move |_| on_launch.run(())>
-                    "出发"
+            <div class="config">
+                <button class="picker" id="choose-pack" on:click=move |_| {
+                    if !has_packs() { exchange.run("receive"); }
+                    else if let Some(dialog) = picker.get() { let _ = dialog.show_modal(); }
+                }>
+                    {icon("layers",25)}
+                    <span><small>"当前整合包"</small>
+                        <b class="title">{move || summary.with(|s| s.as_ref().map(|s| s.name.clone()))
+                            .unwrap_or_else(|| if has_packs() { "读取中…".into() } else { "安装整合包".into() })}{icon("down",16)}</b>
+                    </span>
                 </button>
-                <p class="hint">{hint}</p>
+                <button class="picker" id="choose-save" on:click=move |_| page.set("saves")>
+                    {icon("save",24)}
+                    <span><small>"游戏存档"</small>
+                        <b class:amber-text=move || bound().is_none()>{move || bound().unwrap_or_else(|| "请选择存档".into())}{icon("right",16)}</b>
+                    </span>
+                </button>
+                <button class="picker" class:save-ok=move || save_account.get().is_some_and(|a| a.vanilla_present)
+                    on:click=move |_| page.set("saves")>
+                    {icon("shield",25)}
+                    <span><small>{move || if save_account.get().is_some() { "已识别 Steam 账号" } else { "Steam 存档" }}</small>
+                        <b>{move || match save_account.get() {
+                            Some(a) if a.vanilla_present => "原版存档受保护",
+                            Some(_) => "未找到原版存档",
+                            None => "请确认存档位置",
+                        }}</b>
+                    </span>{icon("right",16)}
+                </button>
+            </div>
+        </section>
+        {move || summary.get().and_then(|s| s.issues.into_iter().find(|i| i.severity == Severity::Blocker))
+            .map(|issue| view! {
+                <button class="launch-issue" on:click=move |_| {
+                    if let Some(dialog) = checks.get() { let _ = dialog.show_modal(); }
+                }>{icon("info",16)}<span>{issue.message}</span>{icon("right",16)}</button>
+            })}
+        <div class="overview">
+            <section class="panel quick-mods">
+                <header>
+                    <h2>"常用模组"</h2>
+                    <button class="text-button" on:click=move |_| page.set("packs")>"管理模组"{icon("right",15)}</button>
+                </header>
+                <ModList detail=detail on_toggle=on_toggle exchange=exchange />
+            </section>
+            <Recent snapshot=snapshot history=history settlement=settlement page=page />
+        </div>
+        <dialog class="picker-dialog" aria-labelledby="pack-heading" node_ref=picker>
+            <header><h2 id="pack-heading">"选择整合包"</h2>
+                <button class="icon-button" aria-label="关闭" on:click=move |_| close()>{icon("close",18)}</button>
+            </header>
+            <div class="pack-options">
+                <For
+                    each=move || snapshot.with(|s| s.as_ref().map(|s| s.packs.clone()).unwrap_or_default())
+                    key=|p: &PackSummary| (p.id.clone(), p.name.clone(), p.enabled_count, p.mod_count, p.bound_save.clone())
+                    let:pack
+                >
+                    {{
+                        let id = pack.id.clone();
+                        let active = id.clone();
+                        view! {
+                            <label>
+                                <input type="radio" name="launch-pack" value=id.clone()
+                                    prop:checked=move || selected.get().as_ref() == Some(&active)
+                                    on:change=move |_| { on_select.run(id.clone()); close(); } />
+                                <span><b>{pack.name}</b>
+                                    <small>{format!("{} / {} 已启用 · {}",pack.enabled_count,pack.mod_count,pack.bound_save.unwrap_or_else(|| "未绑定存档".into()))}</small>
+                                </span>
+                            </label>
+                        }
+                    }}
+                </For>
+            </div>
+        </dialog>
+        <dialog class="picker-dialog" aria-labelledby="checks-heading" node_ref=checks>
+            <header><h2 id="checks-heading">"启动检查"</h2>
+                <button class="icon-button" aria-label="关闭" on:click=move |_| close()>{icon("close",18)}</button>
+            </header>
+            <ul class="checks">
+                <For each=move || summary.get().map(|s| s.issues).unwrap_or_default()
+                    key=|i: &Issue| (i.code.clone(),i.subject.clone(),i.message.clone())
+                    let:issue>
+                    <li data-severity=severity_attr(issue.severity)>
+                        <span><b>{issue.subject.unwrap_or_else(|| "启动前".into())}</b>" "{issue.message}</span>
+                        <span class="state">{severity_label(issue.severity)}</span>
+                    </li>
+                </For>
+            </ul>
+            {move || match summary.get() {
+                None => Some("先安装整合包，再到存档页绑定副本。"),
+                Some(s) if s.issues.is_empty() => Some("检查通过，可以启动游戏。"),
+                _ => None
+            }}
+            <button class="btn outline" on:click=move |_| { close(); page.set("logs"); }>"查看环境与启动记录"</button>
+        </dialog>
+    }
+}
+
+#[component]
+pub(super) fn Mods(
+    detail: RwSignal<Option<PackDetail>>,
+    page: Page,
+    exchange: Callback<&'static str>,
+    on_toggle: Callback<(u32, bool)>,
+    on_move: Callback<(u32, u32)>,
+) -> impl IntoView {
+    view! {
+        <div class="section-title">
+            <div><h1>"模组"</h1><p>"从上到下依次加载。切换开关或顺序后会自动保存。"</p></div>
+            <div class="actions">
+                <button class="btn outline" on:click=move |_| exchange.run("send")>{icon("share",18)}"分享模组"</button>
+                <button class="btn primary" on:click=move |_| exchange.run("receive")>{icon("install",18)}"安装模组"</button>
             </div>
         </div>
-        <aside>
-            <section class="panel">
-                <h2>"这次带什么"</h2>
-                <p class="hint">"数组顺序就是加载顺序。"</p>
-                <ul class="plan">
-                    <For
-                        each=move || detail.get().map(|detail| detail.mods).unwrap_or_default()
-                        key=|row: &ModRow| format!("{}|{}|{}|{:?}", row.index, row.name, row.enabled, row.state)
-                        let:row
-                    >
-                        <li>
-                            <span class="mod-name">{row.name.clone()}</span>
-                            <span
-                                class="tag"
-                                data-tone=if row.source == ModSourceKind::Bundled { "ok" } else { "mod" }
-                            >
-                                {if row.source == ModSourceKind::Bundled { "随包" } else { "N 网" }}
-                            </span>
-                            <span class="detail">{mod_detail(&row)}</span>
-                            <div class="row-actions">
-                                <label class="switch" style="white-space:nowrap">
-                                    <input
-                                        type="checkbox"
-                                        prop:checked=row.enabled
-                                        on:change=move |event| on_toggle.run((row.index, target_checked(&event)))
-                                    />
-                                    {if row.enabled { "启用" } else { "停用" }}
-                                </label>
-                                <button
-                                    class="ts-button quiet small"
-                                    aria-label=format!("上移 {}", row.name)
-                                    on:click=move |_| on_move.run((row.index, row.index.saturating_sub(1)))
-                                >
-                                    "↑"
-                                </button>
-                                <button
-                                    class="ts-button quiet small"
-                                    aria-label=format!("下移 {}", row.name)
-                                    on:click=move |_| on_move.run((row.index, row.index + 1))
-                                >
-                                    "↓"
-                                </button>
-                            </div>
-                        </li>
-                    </For>
-                </ul>
-            </section>
-            {move || snapshot.get().map(|snapshot| view! { <Facts environment=snapshot.environment /> })}
-        </aside>
+        <section class="panel wide-panel">
+            <header>
+                <h2>{move || detail.with(|d| d.as_ref().map(|d| d.summary.name.clone())).unwrap_or_else(|| "当前整合包".into())}</h2>
+                <button class="text-button" on:click=move |_| page.set("launch")>"返回首页"{icon("right",15)}</button>
+            </header>
+            <ModList detail=detail on_toggle=on_toggle on_move=on_move exchange=exchange />
+        </section>
     }
 }
 
 #[component]
-fn Readiness(summary: PackSummary) -> impl IntoView {
-    let present = summary.enabled_count.saturating_sub(summary.missing_count);
-    let ratio = if summary.enabled_count == 0 {
-        1.0
-    } else {
-        f64::from(present) / f64::from(summary.enabled_count)
-    };
+fn ModList(
+    detail: RwSignal<Option<PackDetail>>,
+    on_toggle: Callback<(u32, bool)>,
+    exchange: Callback<&'static str>,
+    #[prop(optional)] on_move: Option<Callback<(u32, u32)>>,
+) -> impl IntoView {
+    let full = on_move.is_some();
+    let count = move || detail.with(|d| d.as_ref().map_or(0, |d| d.mods.len()));
     view! {
-        <div class="readiness" data-state=readiness_attr(summary.readiness)>
-            <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
-                <circle class="track" cx="60" cy="60" r="52"></circle>
-                <circle
-                    class="value"
-                    cx="60"
-                    cy="60"
-                    r="52"
-                    stroke-dasharray=format!("{RING_LENGTH:.2}")
-                    stroke-dashoffset=format!("{:.2}", RING_LENGTH * (1.0 - ratio))
-                ></circle>
-            </svg>
-            <p class="verdict">{readiness_text(summary.readiness)}</p>
-            <p class="fraction">
-                {format!("{} 个 Mod · {} 个启用 · {} 个在本地库", summary.mod_count, summary.enabled_count, present)}
-            </p>
-        </div>
+        {move || (count() == 0).then(|| view! {
+            <div class="empty-state">
+                {icon("cube",32)}<p>"还没有模组"</p>
+                <button class="btn outline" on:click=move |_| exchange.run("receive")>{icon("install",17)}"安装模组"</button>
+            </div>
+        })}
+        <ul class="plan" class:mod-list=full>
+            <For
+                each=move || detail.with(|d| d.as_ref().map(|d| d.mods.iter()
+                    .take(if full { usize::MAX } else { 3 }).cloned().collect::<Vec<_>>()).unwrap_or_default())
+                key=|row: &ModRow| (row.index, row.name.clone(), mod_detail(row))
+                let:row
+            >
+                {{
+                    let index = row.index;
+                    let enabled = move || detail.with(|d| d.as_ref()
+                        .and_then(|d| d.mods.get(index as usize)).is_some_and(|r| r.enabled));
+                    let (color, glyph) = match (row.kind, row.source) {
+                        (ModKind::Native, _) => ("blue", "swords"),
+                        (_, ModSourceKind::Bundled) => ("jade", "compass"),
+                        _ => ("amber", "cube"),
+                    };
+                    let info = mod_detail(&row);
+                    let name = row.name.clone();
+                    view! {
+                        <li class="mod-row" class:disabled-mod=move || !enabled()>
+                            {full.then(|| view! { <span class="order">{format!("{:02}",index+1)}</span> })}
+                            <span class=format!("mod-icon {color}")>{icon(glyph,26)}</span>
+                            <span class="mod-label"><b class="mod-name">{row.name.clone()}</b><small title=info>{mod_detail(&row)}</small></span>
+                            {on_move.map(|change| view! {
+                                <div class="row-controls">
+                                    <button class="icon-button" aria-label=format!("上移 {}",row.name)
+                                        disabled=index==0 on:click=move |_| change.run((index,index.saturating_sub(1)))>{icon("up",18)}</button>
+                                    <button class="icon-button" aria-label=format!("下移 {}",row.name)
+                                        disabled=move || { index as usize + 1 >= count() } on:click=move |_| change.run((index,index+1))>{icon("down",18)}</button>
+                                </div>
+                            })}
+                            <label class="switch">
+                                <input type="checkbox" role="switch" aria-label=name prop:checked=enabled
+                                    on:change=move |event| on_toggle.run((index,target_checked(&event))) />
+                                <span aria-hidden="true"></span>
+                            </label>
+                        </li>
+                    }
+                }}
+            </For>
+        </ul>
     }
 }
 
 #[component]
-fn Facts(environment: Environment) -> impl IntoView {
+pub(super) fn Facts(environment: Environment) -> impl IntoView {
     let game = environment.game.version.unwrap_or_else(|| "读不到".to_owned());
     let me3 = environment.me3.version.unwrap_or_else(|| "读不到".to_owned());
     let account = environment

@@ -1,8 +1,6 @@
 //! 分享与安装页：生成分享码并复制、粘贴分享码解析计划、手动导入、开始安装、看进度和完成后校验。
 //!
-//! 手动导入是永远可用的基线：打开文件页、在浏览器里下载，再把文件拖进窗口或用文件选择框选中，
-//! 宿主按 sha256 核对后放进 Mod 库。N 网 API key 是可选增强：保存之后才能由本程序接管
-//! nxm:// 下载（“开始安装”）；没有 key 时“开始安装”和“取消”不出现。
+//! 手动导入不需要 API key。只有宿主明确支持下载时，才显示浏览器接管操作。
 
 use leptos::{prelude::*, task::spawn_local};
 use nightferry_contract::{
@@ -11,7 +9,7 @@ use nightferry_contract::{
 };
 use wasm_bindgen::JsValue;
 
-use super::target_value;
+use super::{navigation::icon, target_value, ShareIntent};
 use crate::ipc::{self, invoke, object};
 
 const EVENT_NAME: &str = "nightferry://event";
@@ -31,17 +29,11 @@ fn mode_label(mode: InstallMode) -> &'static str {
     }
 }
 
-fn mode_note(mode: InstallMode) -> &'static str {
-    match mode {
-        InstallMode::Premium => {
-            "Premium 自动下载这一轮还没接入：需要下载的条目按手动下载处理，也可以自己下载后导入。"
-        }
-        InstallMode::Free => {
-            "逐个用系统浏览器打开文件页，由本程序接管 nxm:// 下载并核对哈希；也可以自己下载后导入。"
-        }
-        InstallMode::Offline => {
-            "没有 N 网 API key：在浏览器里打开文件页下载，再把文件拖进窗口或点“选择文件…”导入；程序按 sha256 核对后放进 Mod 库。"
-        }
+fn mode_note(can_download: bool) -> &'static str {
+    if can_download {
+        "可以在浏览器中选择由管理器下载，也可以自己下载后导入。"
+    } else {
+        "从来源页下载需要的模组，再把原文件拖进窗口。手动导入无需授权。"
     }
 }
 
@@ -107,7 +99,7 @@ fn field_value(event: &web_sys::Event) -> String {
 }
 
 #[component]
-pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
+pub(super) fn Share(page: super::Page, intent: ShareIntent, selected: RwSignal<Option<String>>) -> impl IntoView {
     let packs = RwSignal::new(Vec::<PackSummary>::new());
     let pack_id = RwSignal::new(String::new());
     let share = RwSignal::new(None::<ShareCode>);
@@ -125,6 +117,34 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
     let key_present = RwSignal::new(None::<bool>);
     let key_input = RwSignal::new(String::new());
     let message = RwSignal::new(None::<String>);
+
+    let focus = RwSignal::new("send");
+    let preview = RwSignal::new(None::<nightferry_contract::PackDetail>);
+    let request_id = RwSignal::new(0u64);
+
+    Effect::new(move |_| {
+        if let Some((action, selected)) = intent.get() {
+            focus.set(action);
+            if action == "send" && let Some(id) = selected {
+                pack_id.set(id);
+            }
+        }
+    });
+    Effect::new(move |_| {
+        let id = pack_id.get();
+        let active = page.get() == "share";
+        packs.track();
+        if !active || id.is_empty() { return; }
+        preview.set(None);
+        share.set(None);
+        spawn_local(async move {
+            let req = object(&[("packId", JsValue::from_str(&id))]);
+            let value = invoke("pack_detail", object(&[("request",req)])).await;
+            if pack_id.get_untracked() == id {
+                if let Ok(detail) = value { preview.set(Some(detail)); }
+            }
+        });
+    });
 
     // 取一次快照：整合包下拉框和 N 网 key 状态。
     let load_snapshot = move || {
@@ -149,9 +169,13 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
         if code.trim().is_empty() {
             return;
         }
+        let token = request_id.get_untracked() + 1;
+        request_id.set(token);
         spawn_local(async move {
             let request = object(&[("code", JsValue::from_str(&code))]);
-            match invoke::<InstallPlan>("plan_install", object(&[("request", request)])).await {
+            let result = invoke::<InstallPlan>("plan_install", object(&[("request", request)])).await;
+            if request_id.get_untracked() != token || plan_code.get_untracked() != code { return; }
+            match result {
                 Ok(value) => {
                     plan.set(Some(value));
                     if reset {
@@ -180,7 +204,7 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
             message.set(Some("先解析分享码，再导入文件".to_owned()));
             return;
         };
-        if paths.is_empty() {
+        if paths.is_empty() || running.get_untracked() || importing.get_untracked() {
             return;
         }
         spawn_local(async move {
@@ -273,6 +297,7 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
             let request = object(&[("packId", JsValue::from_str(&id))]);
             match invoke::<ShareCode>("share_code", object(&[("request", request)])).await {
                 Ok(value) => {
+                    if pack_id.get_untracked() != id { return; }
                     share.set(Some(value));
                     message.set(Some("已生成分享码，可以复制或直接粘贴给好友".to_owned()));
                 }
@@ -389,6 +414,7 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
                             });
                             finished.set(Some((ok, text)));
                             job.set(None);
+                            plan_from_code(plan_code.get_untracked(), false);
                         }
                     }
                     AppEvent::InstallVerified { job_id, report: value } => {
@@ -397,7 +423,9 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
                             report.set(Some(value));
                         }
                     }
-                    AppEvent::NxmReceived { link } => nxm_link.set(Some(link)),
+                    AppEvent::NxmReceived { link } => {
+                        nxm_link.set(Some(link.split(['?', '#']).next().unwrap_or_default().to_owned()));
+                    }
                     // 拖进窗口的文件：按当前计划导入。
                     AppEvent::FilesDropped { paths } if page.get_untracked() == "share" => import_paths(paths),
                     // key 或库变了（宿主通知）：重新取一次快照。
@@ -413,63 +441,17 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
         <div class="page-head">
             <div>
                 <h1>"分享与安装"</h1>
-                <p>"把整合包清单压成一段分享码发给好友；对方粘贴后先看计划，再手动导入或开始安装，最后做一致性校验。分享码只含来源和哈希，不带 Mod 文件。"</p>
+                <p>"把整合包发给好友，或用好友发来的分享码安装模组。"</p>
             </div>
         </div>
         {move || message.get().map(|text| view! { <p class="flash" role="status">{text}</p> })}
-        <div class="panel" id="share-account">
-            <div class="row">
-                <h2>"N 网账号（可选）"</h2>
-                {move || {
-                    let (tone, label) = match key_present.get() {
-                        Some(true) => ("ok", "已保存 key"),
-                        Some(false) => ("warn", "未授权"),
-                        None => ("warn", "读取中"),
-                    };
-                    view! { <span class="tag" id="share-key-state" data-tone=tone>{label}</span> }
-                }}
-            </div>
-            <p>"不授权也能用：在浏览器里下载文件，再手动导入，程序按 sha256 核对后放进 Mod 库。保存自己的 N 网 API key 之后，才能由本程序接管 nxm:// 下载，并出现“浏览”页。"</p>
-            <label class="field">
-                <span>"N 网 API key"</span>
-                <input
-                    id="share-key-input"
-                    type="password"
-                    autocomplete="off"
-                    placeholder="粘贴你在 N 网账号设置里生成的 API key"
-                    prop:value=move || key_input.get()
-                    on:input=move |event| key_input.set(field_value(&event))
-                />
-            </label>
-            <div class="row">
-                <button
-                    class="ts-button"
-                    id="share-key-save"
-                    disabled=move || key_input.get().trim().is_empty()
-                    on:click=save_key
-                >
-                    "保存"
-                </button>
-                <button
-                    class="ts-button quiet"
-                    id="share-key-clear"
-                    disabled=move || key_present.get() != Some(true)
-                    on:click=clear_key
-                >
-                    "清除"
-                </button>
-                <span class="hint">"key 只存在本机数据目录，不写进日志，也不进分享码。"</span>
-            </div>
-            <p class="hint">"个人 API key 只适合自己测试；对外发布前需要向 N 网注册应用。"</p>
-        </div>
-        <div class="share-grid">
-            <div class="panel">
-                <h2>"生成分享码"</h2>
-                <p>"选一个整合包，生成一段可以直接粘贴的文本。"</p>
+        <div class="share-grid exchange" data-intent=move || focus.get()>
+            <section class="panel send-panel">
+                <header><h2>{icon("share",20)}"分享模组"</h2></header>
                 <label class="field">
                     <span>"整合包"</span>
                     <select id="share-pack" on:change=move |event| pack_id.set(target_value(&event))>
-                        <For each=move || packs.get() key=|pack: &PackSummary| pack.id.clone() let:pack>
+                        <For each=move || packs.get() key=|pack: &PackSummary| (pack.id.clone(), pack.name.clone()) let:pack>
                             {{
                                 let id = pack.id.clone();
                                 let name = pack.name.clone();
@@ -483,8 +465,19 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
                         </For>
                     </select>
                 </label>
+                {move || preview.get().map(|d| view! {
+                    <ul class="sent-mods">
+                        {d.mods.into_iter().map(|item| view! {
+                            <li>{icon("cube",17)}<b>{item.name}</b><small>{item.version.unwrap_or_default()}</small>
+                                <span class:green=item.enabled>{if item.enabled { "已启用" } else { "已关闭" }}</span>
+                            </li>
+                        }).collect_view()}
+                    </ul>
+                })}
+                {move || packs.with(Vec::is_empty).then(|| view! { <p>"还没有可以分享的整合包。"</p> })}
+                <p class="hint">"分享码包含模组清单、开关和加载顺序，不含模组文件与存档。"</p>
                 <div class="row">
-                    <button class="ts-button" id="share-generate" on:click=generate>"生成分享码"</button>
+                    <button class="ts-button" id="share-generate" disabled=move || pack_id.get().is_empty() on:click=generate>"生成分享码"</button>
                     <button
                         class="ts-button quiet"
                         id="share-copy"
@@ -500,10 +493,9 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
                         <textarea id="share-code" rows="4" readonly prop:value=value.code.clone()></textarea>
                     </label>
                 })}
-            </div>
-            <div class="panel">
-                <h2>"粘贴分享码"</h2>
-                <p>"把好友发来的分享码贴进来，先看安装计划再开始。"</p>
+            </section>
+            <section class="panel receive-panel">
+                <header><h2>{icon("install",20)}"安装模组"</h2></header>
                 <label class="field">
                     <span>"分享码"</span>
                     <textarea
@@ -511,11 +503,21 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
                         rows="4"
                         placeholder="NF1.…"
                         prop:value=move || paste.get()
-                        on:input=move |event| paste.set(field_value(&event))
+                        disabled=move || running.get() || importing.get()
+                        on:input=move |event| {
+                            paste.set(field_value(&event));
+                            plan_code.set(String::new());
+                            plan.set(None);
+                            progress.set(None);
+                            report.set(None);
+                            import_result.set(None);
+                            finished.set(None);
+                            message.set(None);
+                        }
                     ></textarea>
                 </label>
                 <div class="row">
-                    <button class="ts-button" id="share-plan" on:click=parse>"解析安装计划"</button>
+                    <button class="ts-button" id="share-plan" disabled=move || running.get() || importing.get() on:click=parse>"解析安装计划"</button>
                 </div>
                 {move || nxm_link.get().map(|link| view! {
                     <p class="notice" id="share-nxm" data-tone="warn">
@@ -523,7 +525,12 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
                         {format!("已交回宿主：{}", shorten(&link))}
                     </p>
                 })}
-            </div>
+                <ol class="how-to">
+                    <li><b>"核对模组"</b><small>"检查来源和版本，已有的文件可以跳过。"</small></li>
+                    <li><b>"补齐文件"</b><small>"从来源页下载，再导入管理器核对文件。"</small></li>
+                    <li><b>"安装整合包"</b><small>"安装后到存档页绑定副本。"</small></li>
+                </ol>
+            </section>
         </div>
         {move || plan.get().map(|current| {
             let blocked = !current.blockers.is_empty();
@@ -531,14 +538,18 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
             let blockers = current.blockers.clone();
             let needs_files = items
                 .iter()
-                .any(|item| matches!(item.action, PlanAction::ManualDownload | PlanAction::Unverified));
-            let premium_manual = current.mode == InstallMode::Premium
+                .any(|item| item.action == PlanAction::ManualDownload);
+            let premium_manual = current.can_download && current.mode == InstallMode::Premium
                 && items.iter().any(|item| item.action == PlanAction::ManualDownload);
             let title = format!("安装计划：{} v{}", current.pack_name, current.pack_version);
             let plan_id = current.plan_id.clone();
             let mode = current.mode;
             // 没有 key 时由本程序接管下载不可用：不给“开始安装”和“取消”。
-            let can_start = mode != InstallMode::Offline && key_present.get() != Some(false);
+            let can_start = !blocked && mode != InstallMode::Offline && key_present.get() == Some(true)
+                && (!needs_files || current.can_download);
+            let can_save = !blocked && !needs_files && !current.installed;
+            let stored = current.installed && !needs_files && !blocked;
+            let pack = current.pack_id.clone();
             let start = start.clone();
             let cancel = cancel.clone();
             let open_pages = open_pages.clone();
@@ -549,11 +560,11 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
                         <h2>{title}</h2>
                         <span class="tag" data-tone="mod">{mode_label(mode)}</span>
                     </div>
-                    <p class="hint">{mode_note(mode)}</p>
+                    {(needs_files && !blocked).then(|| view! { <p class="hint">{mode_note(current.can_download)}</p> })}
                     {premium_manual.then(|| view! {
                         <p class="notice" data-tone="warn" id="share-premium-note">
                             <b>"自动下载还没接入"</b>
-                            "这一轮还没有接 N 网 API 的自动下载；需要下载的条目按“手动下载”处理，逐个在浏览器里打开文件页，由本程序接管 nxm:// 下载。"
+                            "请在浏览器中逐个选择文件，或下载后手动导入。"
                         </p>
                     })}
                     <div class="plan-wrap">
@@ -578,10 +589,10 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
                             }).collect_view()}
                         </ul>
                     })}
-                    {needs_files.then(|| view! {
+                    {(needs_files && !blocked).then(|| view! {
                         <div class="plan-wrap" id="share-manual">
                             <h3>"手动下载与导入"</h3>
-                            <p class="hint">"在浏览器里下载缺的 Mod，然后把文件拖进这个窗口，或点“选择文件…”。程序按 sha256 对上清单才放进库；你的原文件不会被改动或删除。"</p>
+                            <p class="hint">"请保留下载的原文件。管理器会按 SHA-256 核对，匹配后复制到本地库。"</p>
                             <div class="row">
                                 <button
                                     class="ts-button quiet"
@@ -598,7 +609,7 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
                                 >
                                     {move || if importing.get() { "导入中…" } else { "选择文件…" }}
                                 </button>
-                                <span class="hint" id="share-dropzone">"也可以把文件直接拖进窗口"</span>
+                                <span class="hint" id="share-dropzone">"也可以把文件直接拖进窗口。全部核对通过后自动保存新整合包。"</span>
                             </div>
                         </div>
                     })}
@@ -619,15 +630,24 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
                             </div>
                         }
                     })}
-                    {can_start.then(|| view! {
+                    {stored.then(|| view! {
+                        <div class="row">
+                            <span class="tag" id="share-installed" data-tone="ok">"整合包已保存"</span>
+                            <button class="btn outline" id="share-use" on:click=move |_| {
+                                selected.set(Some(pack.clone()));
+                                page.set("launch");
+                            }>"在首页使用"</button>
+                        </div>
+                    })}
+                    {(can_start || can_save).then(|| view! {
                         <div class="row">
                             <button
                                 class="ts-button"
                                 id="share-start"
-                                disabled=move || blocked || running.get()
+                                disabled=move || blocked || running.get() || importing.get()
                                 on:click=move |_| start(())
                             >
-                                "开始安装"
+                                {if can_save { "安装整合包" } else if stored { "重新校验" } else { "开始安装" }}
                             </button>
                             <button
                                 class="ts-button quiet"
@@ -640,9 +660,9 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
                             <span class="hint mono">{format!("计划 {plan_id}")}</span>
                         </div>
                     })}
-                    {(!can_start).then(|| view! {
+                    {(!can_start && needs_files && !blocked).then(|| view! {
                         <p class="hint" id="share-offline-note">
-                            "没有 N 网 API key：由本程序接管下载不可用。手动导入后，重新解析的计划里缺的项会变成“本地已有”。"
+                            "此版本不接管浏览器下载。手动导入后，核对成功的文件会标记为“本地已有”。"
                         </p>
                     })}
                 </div>
@@ -710,5 +730,50 @@ pub(super) fn Share(page: RwSignal<&'static str>) -> impl IntoView {
                 </div>
             }
         })}
+        <details class="panel" id="share-account">
+            <summary>"Nexus Mods 账号（可选）"</summary>
+            <div class="row">
+                {move || {
+                    let (tone, label) = match key_present.get() {
+                        Some(true) => ("ok", "已保存 key"),
+                        Some(false) => ("warn", "未授权"),
+                        None => ("warn", "读取中"),
+                    };
+                    view! { <span class="tag" id="share-key-state" data-tone=tone>{label}</span> }
+                }}
+            </div>
+            <p>"手动导入无需授权。保存 API key 后会显示浏览入口。"</p>
+            <label class="field">
+                <span>"N 网 API key"</span>
+                <input
+                    id="share-key-input"
+                    type="password"
+                    autocomplete="off"
+                    placeholder="粘贴你在 N 网账号设置里生成的 API key"
+                    prop:value=move || key_input.get()
+                    on:input=move |event| key_input.set(field_value(&event))
+                />
+            </label>
+            <div class="row">
+                <button
+                    class="ts-button"
+                    id="share-key-save"
+                    disabled=move || key_input.get().trim().is_empty()
+                    on:click=save_key
+                >
+                    "保存"
+                </button>
+                <button
+                    class="ts-button quiet"
+                    id="share-key-clear"
+                    disabled=move || key_present.get() != Some(true)
+                    on:click=clear_key
+                >
+                    "清除"
+                </button>
+                <span class="hint">"key 只存在本机数据目录，不写进日志，也不进分享码。"</span>
+            </div>
+            <p class="hint">"当前版本的 API key 只用于浏览榜单。请勿将密钥发给其他人。"</p>
+        </details>
     }
 }

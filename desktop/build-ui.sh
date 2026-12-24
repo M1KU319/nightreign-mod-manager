@@ -12,7 +12,7 @@ target="${CARGO_TARGET_DIR:-$root/.scratch/target-desktop}"
 wasm_bindgen="${WASM_BINDGEN:-$root/.scratch/tools/bin/wasm-bindgen}"
 dist="${NIGHTFERRY_DIST:-$root/desktop/ui/dist}"
 
-CARGO_TARGET_DIR="$target" cargo build \
+CARGO_TARGET_DIR="$target" cargo build --locked \
   -p nightferry-ui \
   --target wasm32-unknown-unknown \
   --release \
@@ -27,5 +27,10 @@ cp "$root/desktop/ui/index.html" "$dist/"
 # 样式和字体直接用原型的设计文件，仓库里不存第二份。
 cp "$root/design/tokens.css" "$root/design/app.css" "$dist/"
 cp -R "$root/design/fonts" "$dist/fonts"
+# 只共用预览的样式和图片。所有页面和数据都由 Leptos 与宿主提供。
+mkdir -p "$dist/preview/assets"
+cp "$root/design/preview/preview.css" "$dist/preview/"
+cp "$root/design/preview/assets/cover.png" "$root/design/preview/assets/nightferry.jpg" "$dist/preview/assets/"
+cp "$root/desktop/ui/client.css" "$root/desktop/ui/icons.svg" "$dist/"
 
 echo "界面已构建到 $dist"

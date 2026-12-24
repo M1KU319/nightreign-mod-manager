@@ -30,7 +30,7 @@ impl Host {
                 .expect("有拦截项");
             let subject = blocker.subject.as_deref().map(|subject| format!("{subject}　")).unwrap_or_default();
             return Err(AppError {
-                code: "not-ready".to_owned(),
+                code: if blocker.code == "config-unsupported" { blocker.code } else { "not-ready" }.to_owned(),
                 message: format!("现在不能出发：{subject}{}", blocker.message),
                 hint: blocker.hint.clone(),
             });
@@ -105,8 +105,7 @@ impl Host {
     fn resolve_mods(&self, pack: &PackState, data_dir: &Path) -> Result<Vec<ResolvedMod>, AppError> {
         let pack_id = pack.manifest.pack.id.as_str();
         pack.manifest
-            .mods
-            .iter()
+            .enabled_mods()
             .map(|entry| {
                 let root = self.mod_root(pack_id, data_dir, entry)?;
                 let path = match entry.kind {
@@ -151,8 +150,7 @@ impl Host {
         for config in &pack.manifest.config {
             let Some(entry) = pack
                 .manifest
-                .mods
-                .iter()
+                .enabled_mods()
                 .find(|entry| entry.name.trim().eq_ignore_ascii_case(config.for_mod.trim()))
             else {
                 continue;

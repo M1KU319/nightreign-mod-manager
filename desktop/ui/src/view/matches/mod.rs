@@ -1,5 +1,7 @@
 //! 本地战绩页。切换 Steam 账号时关闭旧面板，异步返回的数据也要核对账号。
 mod charts;
+mod recent;
+pub(super) use recent::Recent;
 mod form;
 mod report;
 
@@ -88,10 +90,10 @@ pub(super) fn Matches(
     snapshot: RwSignal<Option<Snapshot>>,
     page: RwSignal<&'static str>,
     message: RwSignal<Option<String>>,
-    settlement: RwSignal<Option<(String, Option<String>)>>,
+    settlement: super::Settlement,
+    history: RwSignal<Option<MatchHistory>>,
 ) -> impl IntoView {
     let account = Memo::new(move |_| account_id(snapshot));
-    let history = RwSignal::new(None::<MatchHistory>);
     let panel = RwSignal::new(None::<Panel>);
     let error = RwSignal::new(None::<String>);
     let dialog = NodeRef::<html::Dialog>::new();

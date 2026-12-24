@@ -55,6 +55,19 @@ jobs:
         env:
           WASM_BINDGEN: wasm-bindgen
         run: sh desktop/build-ui.sh
+      - name: 验证新版客户端布局、分享和结算
+        shell: bash
+        run: |
+          cargo run --locked -p nightferry-app --example harness_data > .scratch/data.js
+          npm ci --prefix desktop/harness --ignore-scripts --no-fund --no-audit
+          npm test --prefix desktop/harness
+      - name: 保存界面测试截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightferry-ui-checks
+          if-no-files-found: warn
+          path: target/ui-checks/*.png
       - name: 安装 Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
       - name: 构建安装包（NSIS + MSI）

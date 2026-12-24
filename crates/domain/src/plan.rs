@@ -58,7 +58,7 @@ pub fn plan_install(manifest: &PackManifest, library: &BTreeSet<BlobId>, mode: I
         let (action, detail) = match (entry.source, entry.blob_id()) {
             (SourceKind::Bundled, _) => {
                 needs_bundle = true;
-                (PlanAction::BundleMissing, "随包文件不在分享码里，需要另外拿到整合包文件夹或 zip")
+                (PlanAction::BundleMissing, "分享码里没有随包文件，请向分享方索取整合包目录")
             }
             (_, Ok(Some(id))) if library.contains(&id) => (PlanAction::Present, "本地库已有，哈希一致"),
             (_, Ok(Some(_))) => match mode {
@@ -70,14 +70,17 @@ pub fn plan_install(manifest: &PackManifest, library: &BTreeSet<BlobId>, mode: I
                     (PlanAction::ManualDownload, "在浏览器里打开文件页下载，再把文件导入本程序校验哈希")
                 }
             },
-            (_, Ok(None)) => (PlanAction::Unverified, "清单没有声明哈希，下载后只记录、不校验"),
+            (_, Ok(None)) => (PlanAction::Unverified, "请让分享方补上文件的 SHA-256，再生成分享码"),
             (_, Err(_)) => (PlanAction::Unverified, "清单里的来源或哈希有误"),
         };
         summary.items.push(PlanItem { name: entry.name.clone(), action, detail: detail.to_owned() });
     }
 
     if needs_bundle {
-        summary.blockers.push("这份整合包带有随包文件（Mod 或配置），而分享码不含文件；请让对方导出整合包文件夹或 zip".to_owned());
+        summary.blockers.push("分享码不含随包模组和配置文件。请向分享方索取完整目录。".to_owned());
+    }
+    if summary.items.iter().any(|item| item.action == PlanAction::Unverified) {
+        summary.blockers.push("有模组缺少有效的 SHA-256，无法核对文件。请让分享方补全清单后重新分享。".to_owned());
     }
     summary
 }
@@ -161,15 +164,16 @@ sha256 = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
                 PlanAction::BundleMissing
             ]
         );
-        assert_eq!(plan.blockers.len(), 1, "只有随包文件这一条阻碍");
+        assert_eq!(plan.blockers.len(), 2);
         assert!(plan.blockers[0].contains("随包"));
+        assert!(plan.blockers[1].contains("SHA-256"));
     }
 
     #[test]
     fn free_plan_needs_manual_downloads() {
         let plan = plan_install(&manifest(), &library(), InstallMode::Free);
         assert_eq!(plan.items[1].action, PlanAction::ManualDownload);
-        assert_eq!(plan.blockers.len(), 1);
+        assert_eq!(plan.blockers.len(), 2);
     }
 
     #[test]
@@ -178,12 +182,16 @@ sha256 = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         // 离线时没法核对 file_id 是否还有效，所以不再因此拦住计划。
         let plan = plan_install(&manifest(), &library(), InstallMode::Offline);
         assert_eq!(plan.items[1].action, PlanAction::ManualDownload);
-        assert_eq!(plan.blockers.len(), 1, "只剩随包文件这一条阻碍");
+        assert_eq!(plan.blockers.len(), 2);
         assert!(plan.blockers[0].contains("随包"));
 
         let mut m = manifest();
         m.mods.retain(|entry| entry.name != "随包的");
         m.config.clear();
+        let missing_hash = plan_install(&m, &library(), InstallMode::Offline);
+        assert_eq!(missing_hash.blockers.len(), 1);
+        assert!(missing_hash.blockers[0].contains("SHA-256"));
+        m.mods.retain(|entry| entry.name != "没有哈希的");
         let plan = plan_install(&m, &library(), InstallMode::Offline);
         assert!(plan.blockers.is_empty());
     }

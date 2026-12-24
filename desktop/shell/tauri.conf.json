@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "夜渡",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "dev.nightferry.app",
   "build": {
     "frontendDist": "../ui/dist"
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "夜渡",
+        "title": "NIGHTFERRY",
         "width": 1280,
         "height": 800,
         "minWidth": 960,

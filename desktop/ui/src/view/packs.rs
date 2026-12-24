@@ -17,7 +17,11 @@ fn readiness_badge(readiness: Readiness) -> (&'static str, &'static str) {
 }
 
 #[component]
-pub(super) fn Packs(snapshot: RwSignal<Option<Snapshot>>) -> impl IntoView {
+pub(super) fn Packs(
+    snapshot: RwSignal<Option<Snapshot>>,
+    selected: RwSignal<Option<String>>,
+    on_select: Callback<String>,
+) -> impl IntoView {
     let packs = RwSignal::new(Vec::<PackSummary>::new());
     let loaded = RwSignal::new(false);
     let preview_id = RwSignal::new(None::<String>);
@@ -73,7 +77,7 @@ pub(super) fn Packs(snapshot: RwSignal<Option<Snapshot>>) -> impl IntoView {
     view! {
         <div class="page-head">
             <div>
-                <h1>"整合包"</h1>
+                <h2>"整合包"</h2>
                 <p>"磁盘上的整合包：清单在 packs/<id>/pack.toml，Mod 按内容寻址存在本地库。"</p>
             </div>
             <div class="tools">
@@ -99,7 +103,7 @@ pub(super) fn Packs(snapshot: RwSignal<Option<Snapshot>>) -> impl IntoView {
                 view! {
                     <p class="notice" data-tone="warn">
                         <b>"还没有整合包"</b>
-                        "数据目录里没有 packs/<id>/pack.toml。导入导出和从磁盘新建整合包下一轮再做。"
+                        "可以在「分享与安装」粘贴分享码，或将已有清单放入数据目录的 packs/<id>/pack.toml 后重启。"
                     </p>
                 }
             })
@@ -135,6 +139,9 @@ pub(super) fn Packs(snapshot: RwSignal<Option<Snapshot>>) -> impl IntoView {
                                 >
                                     {{
                                         let id = pack.id.clone();
+                                        let target = id.clone();
+                                        let active = id.clone();
+                                        let current = Memo::new(move |_| selected.get().as_ref() == Some(&active));
                                         let (label, tone) = readiness_badge(pack.readiness);
                                         let bound = pack.bound_save.clone().unwrap_or_else(|| "未绑定".to_owned());
                                         view! {
@@ -163,6 +170,13 @@ pub(super) fn Packs(snapshot: RwSignal<Option<Snapshot>>) -> impl IntoView {
                                                             on:click=move |_| on_preview.run(id.clone())
                                                         >
                                                             "预览 pack.toml"
+                                                        </button>
+                                                        <button class="ts-button quiet small" disabled=move || current.get()
+                                                            on:click=move |_| {
+                                                                on_select.run(target.clone());
+                                                                on_preview.run(target.clone());
+                                                            }>
+                                                            {move || if current.get() { "已选中" } else { "使用此包" }}
                                                         </button>
                                                     </div>
                                                 </td>

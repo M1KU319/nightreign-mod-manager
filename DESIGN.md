@@ -1,62 +1,97 @@
-# 夜渡 · 架构与并行开发约定
+# NIGHTFERRY 开发指南
 
-> 需求见 `REQUIREMENTS.md`。这里只记三件事：东西放在哪、谁改哪、怎么验证。
+想改首页排版，从 [desktop/ui/client.css](desktop/ui/client.css) 和 [launch.rs](desktop/ui/src/view/launch.rs) 开始。想查为什么某个包不能启动，先看 [packs.rs](crates/app/src/host/packs.rs) 汇总了哪些问题，再看 [verify.rs](crates/domain/src/verify.rs) 的判断条件。
 
-## 工作区
+## 从源码运行
 
-| 位置 | 内容 |
-|---|---|
-| `crates/contract` | 宿主与界面之间的数据契约，字段一律 camelCase |
-| `crates/domain` | 领域规则：清单、存档、me3 配置、分享码、安装计划、出发前校验 |
-| `crates/nexus` | N 网客户端 |
-| `crates/platform` | 平台层：Steam、存档目录、me3、进程、协议；另有夹具实现 |
-| `crates/app` | 宿主：把契约的请求接到领域规则和平台上 |
-| `desktop/ui` | 界面：Leptos，编译到 WebAssembly |
-| `desktop/shell` | Tauri 2 壳：把宿主暴露成命令，转发事件 |
+仓库有两个 Rust 工作区。根目录负责编排业务、读写文件和调用系统接口。`desktop/` 包含 Leptos 界面和 Tauri 2 桌面程序。只在根目录跑测试，不会编译桌面端。
 
-`desktop/` 是独立工作区，根工作区的 `cargo test --workspace` 不会碰到 Tauri 和 WASM。
+准备好 Rust stable 和 [Tauri 的系统依赖](https://v2.tauri.app/start/prerequisites/)。以下命令都在仓库根目录运行，Windows 上可以用 Git Bash。
 
-## 板块与文件归属
-
-| 板块 | 宿主 | 壳命令 | 界面页面 |
-|---|---|---|---|
-| 整合包与 Mod 库 | `crates/app/src/library.rs`、`host/packs.rs` | `commands/packs.rs` | `view/packs.rs` |
-| 存档隔离 | `host/accounts.rs`、`host/saves.rs` | `commands/saves.rs` | `view/saves.rs` |
-| 启动 | `host/launch.rs` | `commands/launch.rs` | `view/launch.rs` |
-| 战绩 | `host/matches.rs`、`crates/domain/src/matches.rs` | `commands/matches.rs` | `view/matches/` |
-| 记录 | 宿主的快照里 | — | `view/logs.rs` |
-| 分享与安装 | `host/install.rs`（待建） | `commands/install.rs`（待建） | `view/share.rs` |
-| 浏览 | `host/browse.rs`（待建） | `commands/browse.rs`（待建） | `view/browse.rs` |
-
-下面是所有板块共用的，一次只进一条线的改动，改完立刻跑测试：
-
-- `crates/contract`：契约层。
-- `crates/app/src/host/mod.rs`：`Host` 结构体、快照、状态文件。
-- `desktop/ui/src/view/mod.rs`：外壳、导航、状态栏、公共的格式化函数。
-- `desktop/shell/src/main.rs`：`generate_handler!` 里的命令清单。
-
-## 库接口
-
-`crates/app/src/library.rs` 里的 `Library` 是宿主对 Mod 库的接口：校验和安装计划用
-`ids` / `contains` 判断对象在不在，启动用 `path` 找 Mod 目录，安装用 `put` 收下下载好的文件。
-现在只有不落盘的 `MemoryLibrary`；落盘的实现由“整合包与 Mod 库”那条线提供，其它板块只按接口写。
-
-## 并行时的规矩
-
-1. 每条线只改自己板块的文件；要动共用的文件，先在对话里说明。
-2. 每条线用自己的产物目录和桩件目录，后构建的不会覆盖先构建的：
-   `NIGHTFERRY_DIST=.scratch/dist-<线> sh desktop/build-ui.sh`，
-   然后 `sh desktop/make-harness.sh <线> .scratch/dist-<线>`。
-3. 集成由一条线做：把各线的产物合到一起，跑全量测试和整套桩件。
-
-## 构建与验证
-
-```bash
-source .scratch/env.sh                      # 本机：把 cargo 与 rustup 的家目录指到 .scratch/
-cargo test --workspace                       # 根工作区：契约、领域、N 网、平台、宿主
-sh desktop/build-ui.sh                       # 界面 → desktop/ui/dist
-cd desktop && CARGO_TARGET_DIR=../.scratch/target-desktop cargo run -p nightferry-shell
-sh desktop/make-harness.sh <名字>            # 没有窗口服务时，在浏览器里验证界面
+```sh
+cargo test --workspace --locked
+cargo test --locked --manifest-path desktop/Cargo.toml -p nightferry-ui
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+WASM_BINDGEN=wasm-bindgen sh desktop/build-ui.sh
+cargo run --locked --manifest-path desktop/Cargo.toml -p nightferry-shell
 ```
 
-界面样式直接用原型 `design/` 里的 `tokens.css` 和 `app.css`，构建时复制进产物目录。
+改了界面以后，重新运行最后两条命令。构建脚本将 WASM、字体、样式和图片放到 `desktop/ui/dist/`，桌面程序从这里加载界面。升级 `wasm-bindgen` 时，界面依赖、命令行工具和 [Windows 构建流程](.github/workflows/windows.yml) 里的版本要一起改。
+
+**Windows 默认访问本机的 Steam 账号和游戏目录。** 请用测试账号和副本验证写入操作。其他平台通过 [sample_host](crates/app/src/sample.rs) 使用演示数据。
+
+## 一个操作从界面到磁盘要经过哪些文件
+
+以收到分享码为例。「解析安装计划」调用 `plan_install`。Tauri 将请求交给宿主，宿主解码清单，查本地模组库，再把需要补齐的文件和不能安装的原因一起返回。解析时不会创建整合包。
+
+用户导入文件后，宿主计算 SHA-256。匹配的文件会进入磁盘库，原文件留在原处。如果所有启用的模组都能核对，且没有安装冲突，宿主才写入新清单。文件本来就齐全时，用户点「安装整合包」也能完成这一步。启动前还要再检查存档、版本和实际入口文件。
+
+下面每列的路径分别相对 `crates/app/src/host/`、`desktop/shell/src/commands/` 和 `desktop/ui/src/view/`。
+
+| 功能 | 宿主 | 桌面命令 | 界面 |
+| --- | --- | --- | --- |
+| 整合包、模组开关和顺序 | `packs.rs` | `packs.rs` | `launch.rs`、`packs.rs` |
+| Steam 账号与存档 | `accounts.rs`、`saves.rs` | `saves.rs` | `saves.rs` |
+| 启动与记录 | `launch.rs`、`mod.rs` | `launch.rs` | `launch.rs`、`logs.rs` |
+| 分享与安装 | `install.rs` | `install.rs` | `share.rs` |
+| Nexus Mods 榜单 | `browse.rs` | `browse.rs` | `browse.rs` |
+| 战绩与结算 | `matches.rs` | `matches.rs` | `matches/`，首页摘要在 `recent.rs` |
+
+- [contract](crates/contract/src/lib.rs) 定义请求、响应和事件。序列化字段使用 camelCase。新增命令后要在 [main.rs](desktop/shell/src/main.rs) 的 `generate_handler!` 里注册。
+- [domain](crates/domain/src) 处理清单、分享码、安装计划、存档命名、me3 配置和伤害占比。[platform](crates/platform/src) 负责 Steam 路径、进程、存档目录、协议和 me3。测试用 `FixturePlatform` 模拟这些操作。
+- [nexus](crates/nexus/src) 负责 Nexus Mods 请求。[browse.rs](crates/app/src/host/browse.rs) 处理缓存和限流。真实下载器尚未接入，下载测试使用替身。玩家可以手动导入文件。
+- [界面入口](desktop/ui/src/view/mod.rs) 读取宿主快照，订阅 `nightferry://event`，并在账号切换时更新视图。[navigation.rs](desktop/ui/src/view/navigation.rs) 定义顶部导航。首页和战绩页共用当前账号的历史数据。
+
+## 数据存在哪里
+
+Windows 管理器数据目录是 `%LOCALAPPDATA%\Nightferry\`。游戏原版存档和副本另放在 `%APPDATA%\Nightreign\<SteamID64>\`。
+
+| 相对路径 | 内容和写入时机 |
+| --- | --- |
+| `packs/<id>/pack.toml` | 整合包清单。修改开关或顺序时写回，文件夹名须与 ID 相同。 |
+| `packs/<id>/profile.me3` | 启动时生成，手动修改会在下次生成时丢失。 |
+| `library/sha256/` | [DiskLibrary](crates/app/src/library.rs) 按文件摘要存放对象。`payload` 保留下载内容，`mod/` 放加载文件。ZIP 解压保留顶层目录。 |
+| `state.json`、`backups/` | 管理器状态、存档绑定、备注和备份。还原时要核对所属账号。 |
+| `matches/<SteamID64>/` | `history.json` 保存历史，`inbox/` 接收[本地结算文件](docs/settlements.md)。 |
+| `nexus/api-key`、`cache/nexus/` | 可选的本机密钥文件和榜单缓存。排查问题时不要上传密钥或带凭据的完整下载链接。 |
+
+[Library](crates/app/src/library.rs) 对宿主提供统一接口。`ids` 和 `contains` 用于查库存，`put` 接收文件，`path` 返回实际加载目录。演示宿主使用 `MemoryLibrary`，无需真实模组。
+
+## 复现界面问题
+
+### 用浏览器运行桌面界面
+
+先构建界面。机器上需要 Python 3。下面的命令会生成一份测试用的 Tauri 通信接口和一份来自演示宿主的数据。请只在本机运行，测试结束按 Ctrl+C 关闭服务。
+
+```sh
+sh desktop/make-harness.sh local
+python3 -m http.server 8765 --bind 127.0.0.1
+```
+
+在浏览器打开 `http://127.0.0.1:8765/.scratch/harness-local/index.html`。这里运行编译后的 Leptos 界面，文件操作由 [stub.js](desktop/harness/stub.js) 模拟。需要对照两份界面时，分别设置 `NIGHTFERRY_DIST`，并把产物目录作为 `make-harness.sh` 的第二个参数传入。
+
+### 跑浏览器检查
+
+准备 Node.js 20 或更高版本、npm 和 Chrome。先按上面的步骤构建默认的 `desktop/ui/dist/`，再运行以下命令。
+
+```sh
+mkdir -p .scratch
+cargo run --locked -p nightferry-app --example harness_data > .scratch/data.js
+npm ci --prefix desktop/harness --ignore-scripts --no-fund --no-audit
+npm test --prefix desktop/harness
+```
+
+[smoke.mjs](desktop/harness/smoke.mjs) 使用编译后的 WASM 和测试数据，在 1280×800 与 960×600 两种窗口尺寸下检查页面布局，并走一遍切换整合包、分享、解析安装计划和打开结算的流程。截图在 `target/ui-checks/`。浏览器检查不启动游戏，无法验证真实 Steam 云同步和 me3 重定向。
+
+只想看动效可以直接打开[独立原型](design/preview/README.md)。客户端复用了它的样式和图片，演示脚本不会进入安装包。
+
+## Windows 打包和发布
+
+推送到 `main`、提交拉取请求或手动触发 [Windows 工作流](.github/workflows/windows.yml) 都会运行测试和打包。构建成功后，安装包在 `nightferry-windows-installers`，界面截图在 `nightferry-ui-checks`。
+
+要发布新预览版，先同步两个工作区和 `desktop/shell/tauri.conf.json` 的版本，更新两份锁文件，写好 `docs/releases/v<版本>.md`。首行按 [v0.2.0 的格式](docs/releases/v0.2.0.md) 写标题，空一行后写发布正文。
+
+只有推送到 `main` 且提交首行完全匹配 `Release NIGHTFERRY v<版本>` 时，发布步骤才会创建公开预览版。它要等测试和桌面构建成功，检查安装包、生成 `SHA256SUMS.txt`，再把两种安装包和校验文件附到对应标签。已存在的标签不会被替换。
+
+[返回 README](README.md) · [功能需求和验收清单](REQUIREMENTS.md)

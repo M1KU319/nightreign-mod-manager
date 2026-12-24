@@ -4,7 +4,7 @@ use nightferry_contract::{MatchReport, MatchStats};
 use super::player_label;
 
 /// 从正上方顺时针绘制。每个扇区只有自己的路径，点击不会命中其他成员的圆弧。
-fn sectors<K>(
+pub(super) fn sectors<K>(
     values: impl IntoIterator<Item = (K, u32)>,
     total: u32,
 ) -> impl Iterator<Item = (K, String)> {

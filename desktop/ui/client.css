@@ -1,0 +1,163 @@
+/* 客户端沿用预览的构图和动效。表格、表单与状态来自 Rust 宿主。 */
+:root {
+  --surface-1:var(--surface);
+  --surface-2:#172231;
+  --surface-3:#1f3045;
+  --line-strong:#3a4b61;
+  --text-2:var(--soft);
+  --text-3:var(--muted);
+  --tide-strong:var(--ice);
+  --sage:var(--green);
+  --blood-text:var(--red);
+  --ember-text:#ebc581;
+  --font-display:var(--serif);
+  font-size:16px;
+}
+body { font-family:var(--font-ui); background-attachment:fixed; }
+.client { min-height:100vh; display:flex; flex-direction:column; }
+main.frame { padding-inline:0; flex:1; width:min(100% - 40px, var(--sheet)); }
+.frame { max-width:calc(100% - 40px); }
+.client .brand { padding:0; }
+#nav[data-page=logs]::after, #nav[data-page=browse]::after { opacity:0; }
+#nav { grid-template-columns:1fr 1fr 1.26fr 1fr 1fr; }
+#nav::after { width:calc(100% / 5.26); }
+#nav[data-page=share]::after { transform:translateX(213%); }
+#nav[data-page=saves]::after { transform:translateX(326%); }
+#nav[data-page=history]::after { transform:translateX(426%); }
+.top-tools .icon-button { display:grid; place-items:center; }
+.top-tools [aria-current=page] { color:var(--ice); background:#253850; }
+#main .view { gap:21px; }
+#main #view-launch { display:block; }
+#main .page-head, #main .section-title { margin-bottom:0; }
+.page-head h1 { color:var(--text); font:700 29px/1.3 var(--serif); letter-spacing:.065em; }
+.page-head p { margin-top:7px; font-size:14px; }
+.panel+.panel { margin-block-start:0; }
+.client .panel h2 { font:700 20px/1.4 var(--serif); }
+.client .panel:not(.quick-mods,.last-panel,.wide-panel,.send-panel,.receive-panel) { padding:22px 25px; }
+.client .panel:has(>header) { display:block; }
+.client :is(button, .picker) { font-family:inherit; }
+.client .flash { display:flex; align-items:center; gap:12px; justify-content:space-between; overflow-wrap:anywhere; }
+main>.flash { margin-bottom:14px; }
+.statusbar { min-height:45px; border-color:var(--line); padding-inline:0; }
+.statusbar .env { color:var(--soft); }
+.ts-button { font-weight:550; font-size:14px; min-height:41px; border-radius:4px; }
+.ts-button:not(.quiet)::before { background:linear-gradient(107deg,#e3f1ff,#accbee); }
+.ts-button.quiet::before { border-color:#3b485a; background:#1b2735; }
+button:disabled { cursor:not-allowed; }
+.client :is(select, input:not([type=radio],[type=checkbox]),textarea) {
+  background:#0a121e; border-color:#35475f; font-size:14px; border-radius:4px;
+}
+.client .field>span { color:var(--soft); }
+option { background:var(--surface); color:var(--text); }
+.client dialog { padding:23px 26px 26px; border-color:#3a4a61; }
+summary { cursor:pointer; }
+.client .table-wrap { background:var(--surface); border-radius:5px; }
+.client th { font-weight:500; }
+:is(.view,.panel,.field,.dialog-actions) > * { min-width:0; }
+
+/* 首页 */
+.launch-status button span { display:inline-flex; gap:6px; align-items:center; }
+.launch-tools .launch { font-size:18px; }
+.launch:disabled { opacity:.65; }
+.launch-issue {
+  width:100%; justify-content:flex-start; gap:10px; font-size:14px;
+  text-align:left; padding:12px 16px; overflow-wrap:anywhere; margin-top:12px;
+  color:#f2d3a1; background:#2a211b; border-radius:4px; border:1px solid #594938;
+}
+.launch-issue svg:last-child { margin-left:auto; }
+.picker-dialog header { display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; }
+.picker-dialog>.btn { margin-top:20px; }
+.pack-options { display:grid; gap:11px; }
+.pack-options label {
+  display:flex; gap:12px; cursor:pointer; border:1px solid #394862; border-radius:5px;
+  padding:14px 17px; align-items:center; overflow-wrap:anywhere;
+}
+.pack-options label:has(:checked) { border-color:#ac9160; color:var(--gold); background:#332e26; }
+.pack-options input { accent-color:var(--gold); }
+.pack-options label>span { display:grid; gap:3px; min-width:0; }
+.overview .panel { min-width:0; }
+.client .plan:has(>.mod-row) { display:block; }
+.client .plan>.mod-row {
+  display:flex; padding-inline:0; align-items:center; border:0; border-radius:0;
+  gap:15px; background:none;
+}
+.client .plan>.mod-row+.mod-row { border-top:1px solid var(--line); }
+.mod-label { min-width:0; overflow-wrap:anywhere; }
+.quick-mods .mod-label :is(b,small) { text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+.mod-row .switch { display:flex; position:relative; cursor:pointer; }
+.switch input[type=checkbox] {
+  margin:0; position:absolute; inset:0; cursor:pointer; opacity:0; width:100%; height:100%; z-index:1;
+}
+.switch:has(:focus-visible) { outline:var(--focus); outline-offset:2px; }
+.switch:has(:checked) span::before { opacity:1; }
+.switch:has(:checked) span::after { transform:translateX(100%); background:#101c2c; }
+.client .row-controls, .mod-row .order { flex:none; }
+.recent-meta { flex-wrap:wrap; }
+.recent-meta>b { max-width:55%; }
+.recent-meta .selection { clip-path:inset(0 calc(50% + 1.5px) 0 0 round 4px); }
+.recent-meta .selection.taken { clip-path:inset(0 0 0 calc(50% + 1.5px) round 4px); }
+.client [data-player="0"] { --member:#e0c58e; }
+.client [data-player="1"] { --member:#8ebafa; }
+.client [data-player="2"] { --member:#7ac9bd; }
+.client [data-player="3"] { --member:#bb9be0; }
+.client [data-player="4"] { --member:#f48f92; }
+.client [data-player="5"] { --member:#c3db79; }
+.last-panel .ring { width:100%; height:auto; transform:none; }
+.last-panel .ring:not(.empty) circle { stroke-width:13; }
+.last-panel .ring path { stroke:var(--member); }
+.ring-text.compact strong { font-size:clamp(10px,1vw,13px); }
+.member-key { --ink:var(--member); }
+.legend button { line-height:1.4; }
+
+/* 分享与安装 */
+.client .exchange .panel { display:grid; gap:18px; grid-template-columns:minmax(0,1fr); }
+.exchange .row .ts-button:first-child { flex:1; }
+.exchange .send-panel .field, .exchange .receive-panel .field { gap:9px; }
+.exchange textarea { resize:vertical; min-height:115px; padding:12px; }
+.exchange .field select { width:100%; }
+.sent-mods { display:grid; gap:10px; overflow:auto; max-height:240px; }
+.sent-mods li { display:flex; gap:10px; align-items:center; min-width:0; font-size:14px; }
+.sent-mods li b { overflow-wrap:anywhere; }
+.sent-mods li span { flex:none; margin-left:auto; font-size:13px; }
+.sent-mods svg { color:var(--ice); }
+#share-account, .client details.panel { display:block; }
+#share-account[open] > :not(summary) { margin-top:14px; }
+#share-account #share-key-input { width:min(100%,580px); }
+#share-plan-items .detail { overflow-wrap:anywhere; }
+
+/* 战绩与结算 */
+.client .match-stats { background:linear-gradient(110deg,#1c2b40,transparent 52%),var(--surface); }
+.client .match-stats>div { padding:20px 22px; }
+.client .match-outcomes svg { width:49px; }
+.client .match-row { min-height:75px; padding-inline:15px; }
+.client .match-row .tag { border-radius:4px; }
+.client .match-list { padding-left:0; }
+.client dialog.settlement:has(.match-result) { width:min(925px,calc(100vw - 40px)); }
+.client .member-head { grid-template-columns:4em repeat(4,minmax(0,1fr)); gap:var(--s-2); padding:0; text-align:left; }
+.client .damage-summary { border:1px solid var(--line); }
+.client .damage-breakdown { gap:18px; }
+.client .damage-list { padding-left:0; }
+@media (min-width:881px) {
+  .client .damage-breakdown { display:grid; grid-template-columns:minmax(0,.95fr) minmax(0,1.25fr); align-items:start; }
+  .client .damage-charts { grid-template-columns:repeat(2,minmax(0,1fr)); padding:15px; border:1px solid var(--line); border-radius:5px; background:#0e1623; }
+}
+@media (max-width:1080px) {
+  .client .plan>.mod-row { gap:11px; }
+  .client .match-stats>div { padding-inline:14px; }
+  .client .top-tools .demo-label { font-size:12px; padding-inline:8px; }
+  .client .top-tools .icon-button { width:31px; }
+}
+@media (max-width:880px) {
+  .client .overview,.client .exchange { grid-template-columns:minmax(0,1fr); }
+  .client .top-tools .demo-label { display:none; }
+}
+@media (max-width:680px) {
+  .client .member-head { display:none; }
+  .client .statusbar { padding-bottom:80px; }
+  .client .mod-list .mod-row { flex-wrap:wrap; }
+  .client .mod-list .mod-label { flex:1 1 50%; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .client *, .client *::after, .client *::before { transition:none!important; animation:none!important; }
+}
+:root[data-input=keyboard] .client :is(.ts-button,.ts-button::before) { transition:none; }

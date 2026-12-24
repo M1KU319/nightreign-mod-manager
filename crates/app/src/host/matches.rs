@@ -126,7 +126,7 @@ impl Archive {
         if bytes.len() as u64 > MAX_HISTORY_BYTES {
             return Err(invalid("战绩文件过大，原有记录已保留"));
         }
-        crate::state::write_json(&root.join("history.json"), &bytes)
+        crate::state::write_atomic(&root.join("history.json"), &bytes)
             .map_err(|e| io_error("战绩未保存，原文件已保留", e))
     }
 

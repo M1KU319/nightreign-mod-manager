@@ -262,6 +262,14 @@ pub enum LaunchOutcome {
 #[serde(rename_all = "camelCase")]
 pub struct InstallPlan {
     pub plan_id: String,
+    #[serde(default)]
+    pub pack_id: String,
+    /// 只有本地已保存完全相同的清单时为真。
+    #[serde(default)]
+    pub installed: bool,
+    /// 宿主已接入下载器。保存 API key 本身不会启用下载。
+    #[serde(default)]
+    pub can_download: bool,
     pub pack_name: String,
     pub pack_version: String,
     pub mode: InstallMode,

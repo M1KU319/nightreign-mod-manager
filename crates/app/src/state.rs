@@ -41,8 +41,8 @@ pub(crate) struct PendingSave {
     pub created_unix_ms: i64,
 }
 
-/// 在同一目录完整写出、同步并替换。失败时不截断之前的状态或战绩。
-pub(crate) fn write_json(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+/// 在同一目录完整写出、同步并替换。失败时不截断之前的状态、清单或战绩。
+pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::{
         fs,
         io::Write,

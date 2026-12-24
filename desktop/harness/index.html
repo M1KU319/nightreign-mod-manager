@@ -3,18 +3,23 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>夜渡 · 界面桩件</title>
+    <title>NIGHTFERRY · 界面桩件</title>
     <link rel="stylesheet" href="__DIST__/fonts/cinzel/font.css" />
     <link rel="stylesheet" href="__DIST__/fonts/noto-serif-sc/font.css" />
     <link rel="stylesheet" href="__DIST__/fonts/inter/font.css" />
     <link rel="stylesheet" href="__DIST__/tokens.css" />
     <link rel="stylesheet" href="__DIST__/app.css" />
+    <link rel="stylesheet" href="__DIST__/preview/preview.css" />
+    <link rel="stylesheet" href="__DIST__/client.css" />
+    <link rel="icon" type="image/jpeg" href="__DIST__/preview/assets/nightferry.jpg" />
   </head>
   <body>
     <script src="data.js"></script>
     <script src="stub.js"></script>
     <script type="module">
       import init from '__DIST__/nightferry_ui.js';
+      document.addEventListener('pointerdown', () => document.documentElement.dataset.input = 'pointer', true);
+      document.addEventListener('keydown', () => document.documentElement.dataset.input = 'keyboard', true);
       init();
     </script>
   </body>

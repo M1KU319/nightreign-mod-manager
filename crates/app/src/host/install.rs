@@ -28,7 +28,7 @@ use nightferry_contract::{
     ShareCodeRequest, Snapshot, StartInstallRequest, VerificationReport,
 };
 use nightferry_domain::{
-    decode_share_code, encode_share_code, plan_install as domain_plan, verify_pack, BlobId,
+    decode_share_code, encode_share_code, plan_install as domain_plan, BlobId,
     InstallMode as DomainInstallMode, ModSource, PackManifest, PlanAction as DomainPlanAction, SaveName, VerifyInput,
 };
 use sha2::{Digest, Sha256};
@@ -58,6 +58,8 @@ pub enum DownloadError {
 
 /// 下载通道。实现负责把 request.link 对应的文件写入 destination 目录并返回文件路径。
 pub trait Downloader: Send + Sync {
+    fn available(&self) -> bool { true }
+
     fn download(&self, request: &DownloadRequest, destination: &Path) -> Result<PathBuf, DownloadError>;
 }
 
@@ -65,6 +67,8 @@ pub trait Downloader: Send + Sync {
 pub struct UnavailableDownloader;
 
 impl Downloader for UnavailableDownloader {
+    fn available(&self) -> bool { false }
+
     fn download(&self, _request: &DownloadRequest, _destination: &Path) -> Result<PathBuf, DownloadError> {
         Err(DownloadError::Failed(
             "还没有接入可用的下载通道（N 网下载接口的响应字段尚未核实）".to_owned(),
@@ -94,6 +98,8 @@ impl Default for InstallHub {
 struct HubInner {
     /// 解析过、还没开始安装的计划。
     plans: BTreeMap<String, StoredPlan>,
+    /// 后台已落盘的新清单。主线程在下一次快照前接收。
+    completed: Vec<PackManifest>,
     /// 正在运行的任务。
     jobs: BTreeMap<String, JobControl>,
     nexus_api_key: Option<String>,
@@ -146,7 +152,15 @@ impl InstallHub {
     fn set_api_key(&mut self, api_key: &str) {
         let trimmed = api_key.trim();
         let mut inner = self.lock();
-        inner.nexus_api_key = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+        let next = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+        if next != inner.nexus_api_key {
+            inner.plans.clear();
+            inner.nexus_premium = None;
+            for job in inner.jobs.values() {
+                job.cancel.store(true, Ordering::SeqCst);
+            }
+        }
+        inner.nexus_api_key = next;
     }
 
     fn set_premium(&mut self, premium: Option<bool>) {
@@ -239,7 +253,11 @@ impl Host {
         let path = super::browse::api_key_path(&data_dir);
         let key = request.api_key.trim();
         if key.is_empty() {
-            let _ = fs::remove_file(&path);
+            if let Err(e) = fs::remove_file(&path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(io_error("无法移除本机保存的 API key", e));
+            }
             self.install.set_api_key("");
         } else {
             if let Some(parent) = path.parent() {
@@ -257,7 +275,7 @@ impl Host {
         let stored = self.install.plan(&request.plan_id).ok_or_else(|| plan_not_found(&request.plan_id))?;
         let mut opened = 0u32;
         for (entry, item) in stored.manifest.enabled_mods().zip(stored.plan.items.iter()) {
-            if !matches!(item.action, PlanAction::ManualDownload | PlanAction::Unverified) {
+            if item.action != PlanAction::ManualDownload {
                 continue;
             }
             let Ok(ModSource::Nexus { domain, mod_id, file_id }) = entry.source() else {
@@ -329,7 +347,39 @@ impl Host {
             .filter(|(id, _)| !present.contains(id))
             .map(|(_, name)| name.clone())
             .collect();
+        // 仅在用户主动导入、所有启用的文件均核对成功后安装。
+        // 解析分享码从不写入。意外中断或缺文件时可以再次导入。
+        if !result.imported.is_empty()
+            && result.still_missing.is_empty()
+            && result.unmatched.is_empty()
+            && result.failed.is_empty()
+            && stored.plan.blockers.is_empty()
+            && !stored.plan.installed
+            && stored.manifest.enabled_mods().all(|entry| {
+                entry.blob_id().ok().flatten().is_some_and(|id| present.contains(&id))
+            })
+        {
+            match install_manifest(self.packs_dir.as_deref(), &stored.manifest, self.library.as_ref()) {
+                Ok(()) => self.accept_manifest(stored.manifest),
+                Err(error) => result.failed.push(error.message),
+            }
+        }
         Ok(result)
+    }
+
+    fn accept_manifest(&mut self, manifest: PackManifest) {
+        if self.packs.iter().any(|p| p.manifest.pack.id == manifest.pack.id) {
+            return;
+        }
+        self.state.active_pack_id.get_or_insert_with(|| manifest.pack.id.as_str().to_owned());
+        self.packs.push(super::PackState { manifest, last_launched_unix_ms: None });
+    }
+
+    pub(super) fn accept_installs(&mut self) {
+        let completed = std::mem::take(&mut self.install.lock().completed);
+        for manifest in completed {
+            self.accept_manifest(manifest);
+        }
     }
 
     /// 把整合包清单编码成一段可粘贴的分享码。
@@ -360,6 +410,7 @@ impl Host {
             DomainInstallMode::Free
         };
         let summary = domain_plan(&manifest, &self.library.ids(), domain_mode);
+        let can_download = domain_mode != DomainInstallMode::Offline && self.install.downloader.available();
         let mode = match domain_mode {
             DomainInstallMode::Premium => InstallMode::Premium,
             DomainInstallMode::Free => InstallMode::Free,
@@ -373,7 +424,11 @@ impl Host {
                     // Premium 自动下载这一轮不接：按手动下载处理，并说清原因。
                     DomainPlanAction::Download => (
                         PlanAction::ManualDownload,
-                        "自动下载这一轮还没接入（N 网 API 的响应字段未核实），按手动下载处理：在浏览器里打开文件页下载，由本程序通过 nxm:// 接管并校验哈希".to_owned(),
+                        "暂不支持 Premium 自动下载。请在浏览器中手动下载文件，再导入核对。".to_owned(),
+                    ),
+                    DomainPlanAction::ManualDownload if !can_download => (
+                        PlanAction::ManualDownload,
+                        "在浏览器中打开来源页，下载原文件后拖进窗口核对。".to_owned(),
                     ),
                     other => (map_action(other), item.detail),
                 };
@@ -385,7 +440,7 @@ impl Host {
                 }
             })
             .collect();
-        let blockers = summary
+        let mut blockers: Vec<Issue> = summary
             .blockers
             .into_iter()
             .map(|message| Issue {
@@ -396,9 +451,25 @@ impl Host {
                 hint: None,
             })
             .collect();
+        self.accept_installs();
+        let pack_id = manifest.pack.id.as_str().to_owned();
+        let existing = self.packs.iter().find(|p| p.manifest.pack.id == manifest.pack.id);
+        let installed = existing.is_some_and(|p| p.manifest == manifest);
+        if existing.is_some() && !installed {
+            blockers.push(Issue {
+                code: "pack-conflict".into(),
+                severity: Severity::Blocker,
+                subject: Some(pack_id.clone()),
+                message: format!("本地已有同一 ID（{pack_id}）的不同清单。为保留现有设置，请让分享方换一个 ID。"),
+                hint: None,
+            });
+        }
         let plan_id = self.install.next_id("plan");
         let plan = InstallPlan {
             plan_id,
+            pack_id,
+            installed,
+            can_download,
             pack_name: manifest.pack.name.clone(),
             pack_version: manifest.pack.version.clone(),
             mode,
@@ -415,7 +486,9 @@ impl Host {
             .install
             .plan(&request.plan_id)
             .ok_or_else(|| plan_not_found(&request.plan_id))?;
-        if stored.plan.mode == InstallMode::Offline {
+        let needs_browser = stored.plan.items.iter()
+            .any(|item| item.action == PlanAction::ManualDownload);
+        if needs_browser && (stored.plan.mode == InstallMode::Offline || !self.nexus_status().api_key_present) {
             return Err(app_error(
                 "plan-offline",
                 "没有 N 网 API key：由本程序接管下载需要 key；请在浏览器里下载后手动导入",
@@ -428,12 +501,13 @@ impl Host {
                 hint: blocker.hint.clone(),
             });
         }
-        let needs_browser = stored
-            .plan
-            .items
-            .iter()
-            .any(|item| matches!(item.action, PlanAction::ManualDownload | PlanAction::Unverified));
         if needs_browser {
+            if !stored.plan.can_download || !self.install.downloader.available() {
+                return Err(app_error(
+                    "download-unavailable",
+                    "此版本不接管浏览器下载。请从来源页下载原文件后手动导入。"
+                ));
+            }
             self.platform.register_url_scheme("nxm").map_err(platform_error)?;
         }
         let data_dir = self.platform.app_data_dir().map_err(platform_error)?;
@@ -457,6 +531,7 @@ impl Host {
             cancel,
             nxm: receiver,
             data_dir,
+            packs_dir: self.packs_dir.clone(),
             bound_save,
             save_problem,
         };
@@ -485,7 +560,9 @@ impl Host {
         if link.is_empty() {
             return;
         }
-        self.emit(AppEvent::NxmReceived { link: link.to_owned() });
+        // 原始下载凭据只传给下载器，界面和事件记录只需要文件标识。
+        let public_link = link.split(['?', '#']).next().unwrap_or_default();
+        self.emit(AppEvent::NxmReceived { link: public_link.to_owned() });
         self.install.route_nxm(link);
     }
 }
@@ -532,6 +609,7 @@ struct InstallWorker {
     cancel: Arc<AtomicBool>,
     nxm: mpsc::Receiver<String>,
     data_dir: PathBuf,
+    packs_dir: Option<PathBuf>,
     bound_save: Option<SaveName>,
     save_problem: Option<nightferry_domain::SaveProblem>,
 }
@@ -607,6 +685,11 @@ impl InstallWorker {
         }
         self.check_cancel()?;
         self.progress("verifying", completed, total, "全部完成，正在做一致性校验…".to_owned());
+        if !self.plan.installed {
+            install_manifest(self.packs_dir.as_deref(), &self.manifest, self.library.as_ref())
+                .map_err(|error| Stop::Failed(error.message))?;
+            self.hub.lock().completed.push(self.manifest.clone());
+        }
         Ok(self.verify())
     }
 
@@ -760,13 +843,53 @@ impl InstallWorker {
             save_problem: self.save_problem,
             game_running,
         };
-        let (readiness, issues) = verify_pack(&self.manifest, &input);
+        let (readiness, issues) = super::packs::verify_installed(
+            &self.manifest, &input, self.library.as_ref(), self.packs_dir.as_deref(),
+        );
         VerificationReport {
             pack_id: self.manifest.pack.id.as_str().to_owned(),
             readiness: map_readiness(readiness),
             issues: issues.iter().map(map_issue).collect(),
         }
     }
+}
+
+/// 分享码不携带随包资源或配置，不能只凭计划里的文件数断言已可安装。
+/// 新包只写进本次独占创建的目录，避免覆盖同 ID 的本地清单、绑定或手工改动。
+fn install_manifest(
+    root: Option<&Path>,
+    manifest: &PackManifest,
+    library: &dyn crate::library::Library,
+) -> Result<(), AppError> {
+    let ids = library.ids();
+    let check = domain_plan(manifest, &ids, DomainInstallMode::Offline);
+    if !check.blockers.is_empty() || check.items.iter().any(|i| i.action != DomainPlanAction::Present) {
+        return Err(app_error("pack-incomplete", "尚有未核对的模组或随包文件，未保存清单"));
+    }
+    let Some(root) = root else { return Ok(()) };
+    let id = manifest.pack.id.as_str();
+    if let Some(entry) = manifest.enabled_mods().find(|entry| super::packs::files_missing(entry, id, library, Some(root))) {
+        return Err(app_error("mod-missing", format!("找不到「{}」指定的模组入口，请核对文件名和解压目录", entry.name)));
+    }
+    fs::create_dir_all(root).map_err(|e| io_error("无法创建整合包根目录", e))?;
+    let dir = root.join(id);
+    if let Err(error) = fs::create_dir(&dir) {
+        if error.kind() != std::io::ErrorKind::AlreadyExists {
+            return Err(io_error("无法创建整合包目录", error));
+        }
+        // 再次导入同一份清单时允许复用，但禁止改写不同内容。
+        if fs::read_to_string(dir.join("pack.toml")).ok()
+            .and_then(|s| PackManifest::from_toml(&s).ok()).as_ref() == Some(manifest)
+        {
+            return Ok(());
+        }
+        return Err(app_error("pack-conflict", format!("已有同名目录 {id}，保留原文件，未写入清单")));
+    }
+    if let Err(error) = super::packs::write_pack_manifest(root, manifest) {
+        let _ = fs::remove_dir(&dir); // 仅清理本次创建且仍为空的目录。
+        return Err(error);
+    }
+    Ok(())
 }
 
 fn finished_message(report: &VerificationReport) -> String {
@@ -1057,6 +1180,111 @@ mod tests {
         PackManifest::from_toml(&text).expect("测试清单")
     }
 
+    #[test]
+    fn default_host_does_not_take_over_browser_downloads() {
+        let root = temp_root("manual-with-key");
+        let platform = FixturePlatform::new(root).unwrap();
+        let mut host = Host::open(Box::new(platform)).unwrap();
+        host.set_nexus_api_key("fixture-only");
+        let pack = manifest("shared", &[("插件", 1, 10, Some(BlobId::from_bytes(b"one")))]);
+        let request = PlanInstallRequest { code: encode_share_code(&pack).unwrap() };
+        let plan = host.plan_install(&request).unwrap();
+        assert_eq!(plan.mode, InstallMode::Free);
+        assert!(!plan.can_download);
+        assert!(plan.blockers.is_empty());
+        assert!(plan.items[0].detail.contains("来源页"));
+        let error = host.start_install(&StartInstallRequest { plan_id: plan.plan_id }).unwrap_err();
+        assert_eq!(error.code, "download-unavailable");
+    }
+
+    #[test]
+    fn missing_hash_blocks_download_before_opening_the_browser() {
+        let mut rig = rig("missing-hash", Vec::new());
+        let pack = manifest("shared-pack", &[("未校验", 2, 22, None)]);
+        let code = encode_share_code(&pack).expect("分享码");
+        let plan = rig.host.plan_install(&PlanInstallRequest { code }).expect("计划");
+        assert_eq!(plan.items[0].action, PlanAction::Unverified);
+        assert!(plan.blockers.iter().any(|i| i.message.contains("SHA-256")));
+        let request = PlanRequest { plan_id: plan.plan_id.clone() };
+        assert_eq!(rig.host.open_plan_pages(&request).expect("没有可下载文件"), 0);
+        let error = rig.host.start_install(&StartInstallRequest { plan_id: plan.plan_id })
+            .expect_err("不应启动未经校验的下载");
+        assert_eq!(error.code, "plan-blocked");
+        assert!(rig.platform.registered_schemes().is_empty());
+    }
+
+    #[test]
+    fn offline_import_waits_for_every_file_then_survives_restart() {
+        let root = temp_root("install-persist");
+        let platform = FixturePlatform::new(root.clone()).unwrap();
+        let path = platform.app_data_dir().unwrap().join("packs/shared/pack.toml");
+        let mut host = Host::open(Box::new(platform)).unwrap();
+        let pack = manifest("shared", &[
+            ("第一项", 1, 10, Some(BlobId::from_bytes(b"one"))),
+            ("第二项", 2, 20, Some(BlobId::from_bytes(b"two"))),
+        ]);
+        let request = PlanInstallRequest { code: encode_share_code(&pack).unwrap() };
+        let plan = host.plan_install(&request).unwrap();
+        assert!(!plan.installed && !path.exists());
+        let import = |host: &mut Host, name: &str, bytes: &[u8]| {
+            let file = root.join(name);
+            fs::write(&file, bytes).unwrap();
+            let result = host.import_files(&ImportFilesRequest {
+                plan_id: plan.plan_id.clone(),
+                paths: vec![file.to_string_lossy().into_owned()],
+            }).unwrap();
+            assert_eq!(fs::read(file).unwrap(), bytes);
+            result
+        };
+        assert_eq!(import(&mut host, "mod1.dll", b"one").still_missing, ["第二项"]);
+        assert!(!path.exists());
+        assert_eq!(import(&mut host, "mod2.dll", b"wrong").unmatched, ["mod2.dll"]);
+        assert!(host.snapshot().packs.is_empty());
+        assert!(import(&mut host, "mod2.dll", b"two").failed.is_empty());
+        assert_eq!(PackManifest::from_toml(&fs::read_to_string(&path).unwrap()).unwrap(), pack);
+        assert_eq!(host.snapshot().packs.len(), 1);
+        drop(host);
+        let mut host = Host::open(Box::new(FixturePlatform::new(root.clone()).unwrap())).unwrap();
+        assert!(host.plan_install(&request).unwrap().installed);
+        assert_eq!(host.pack_detail("shared").unwrap().summary.missing_count, 0);
+
+        let before = fs::read(&path).unwrap();
+        let mut altered = pack;
+        altered.mods.reverse();
+        let conflict = host.plan_install(&PlanInstallRequest { code: encode_share_code(&altered).unwrap() }).unwrap();
+        assert!(conflict.blockers.iter().any(|i| i.code == "pack-conflict"));
+        assert!(host.start_install(&StartInstallRequest { plan_id: conflict.plan_id }).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(host.snapshot().packs.len(), 1);
+    }
+
+    #[test]
+    fn imported_native_mod_must_contain_the_declared_dll() {
+        let root = temp_root("install-entry");
+        let mut host = Host::open(Box::new(FixturePlatform::new(root.clone()).unwrap())).unwrap();
+        let pack = manifest("shared", &[("插件", 1, 11, Some(BlobId::from_bytes(b"payload")))]);
+        let plan = host.plan_install(&PlanInstallRequest { code: encode_share_code(&pack).unwrap() }).unwrap();
+        let file = root.join("different.dll");
+        fs::write(&file, b"payload").unwrap();
+        let result = host.import_files(&ImportFilesRequest {
+            plan_id: plan.plan_id,
+            paths: vec![file.to_string_lossy().into_owned()],
+        }).unwrap();
+        assert_eq!(result.failed.len(), 1);
+        assert!(host.snapshot().packs.is_empty());
+    }
+
+    #[test]
+    fn removing_key_invalidates_pending_downloads() {
+        let mut rig = rig("install-revoke", vec![]);
+        let pack = manifest("shared", &[("插件", 1, 11, Some(BlobId::from_bytes(b"payload")))]);
+        let plan = rig.host.plan_install(&PlanInstallRequest { code: encode_share_code(&pack).unwrap() }).unwrap();
+        assert_eq!(plan.mode, InstallMode::Free);
+        rig.host.set_nexus_api_key("");
+        assert!(rig.host.start_install(&StartInstallRequest { plan_id: plan.plan_id }).is_err());
+        assert!(rig.platform.registered_schemes().is_empty());
+    }
+
     fn events(rig: &Rig) -> Vec<AppEvent> {
         rig.events.lock().expect("事件").clone()
     }
@@ -1248,7 +1476,7 @@ mod tests {
         let all = events(&rig);
         assert!(all
             .iter()
-            .any(|event| matches!(event, AppEvent::NxmReceived { link: seen } if seen == link)));
+            .any(|event| matches!(event, AppEvent::NxmReceived { link: seen } if seen == "nxm://eldenringnightreign/mods/2/files/22")));
         for phase in ["opening", "waiting", "downloading", "installed", "verifying"] {
             assert!(has_progress(&rig, &handle.job_id, phase), "缺少阶段 {phase}");
         }

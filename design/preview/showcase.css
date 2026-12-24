@@ -1,0 +1,15 @@
+/* Included only in the self-playing demonstration. */
+.demo-pointer {
+  position:fixed; inset:0 auto auto 0; z-index:10;
+  width:24px; height:28px; margin:0; padding:0;
+  background:none; border:0; overflow:visible; pointer-events:none;
+  color:white; filter:drop-shadow(0 1px 3px #0009);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .demo-pointer { transition:transform var(--enter) var(--ease-in-out); }
+  .demo-pointer svg { transition:transform var(--press) var(--ease-out); transform-origin:top left; }
+  .demo-pointer[data-pressed] svg { transform:scale(.9); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .demo-pointer { display:none; }
+}

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{library::BlobId, manifest::PackManifest, save::SaveName};
+use crate::{library::BlobId, manifest::{PackManifest, SourceKind}, save::SaveName};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -173,6 +173,17 @@ pub fn verify_pack(manifest: &PackManifest, input: &VerifyInput<'_>) -> (Readine
         ));
     }
     for entry in enabled {
+        // 随包资源不在按下载文件哈希寻址的库中，目录和入口由宿主检查。
+        if entry.source == SourceKind::Bundled {
+            issues.push(issue(
+                "mod-unverified",
+                Severity::Warning,
+                Some(entry.name.clone()),
+                "随包目录只检查文件是否存在，未验证目录内容".into(),
+                "请向分享方核对来源和版本",
+            ));
+            continue;
+        }
         match entry.blob_id() {
             Ok(Some(id)) if input.library.contains(&id) => {}
             Ok(Some(id)) => issues.push(issue(
@@ -184,10 +195,10 @@ pub fn verify_pack(manifest: &PackManifest, input: &VerifyInput<'_>) -> (Readine
             )),
             Ok(None) => issues.push(issue(
                 "mod-unverified",
-                Severity::Warning,
+                Severity::Blocker,
                 Some(entry.name.clone()),
-                "清单没有声明哈希，无法核对".into(),
-                "可以出发，但无法保证与分享方的文件一致",
+                "清单缺少 SHA-256，无法定位库里的模组文件".into(),
+                "请补齐清单或停用此模组",
             )),
             Err(_) => issues.push(issue(
                 "mod-invalid",
@@ -292,11 +303,11 @@ file_id = 22
     }
 
     #[test]
-    fn unverified_mod_is_a_warning_not_a_blocker() {
+    fn nexus_mod_without_a_lookup_hash_cannot_start() {
         let library = full_library();
         let save = modded_save();
         let (readiness, issues) = verify_pack(&unverified_manifest(), &ready_input(&library, &save));
-        assert_eq!(readiness, Readiness::Attention);
+        assert_eq!(readiness, Readiness::Blocked);
         assert_eq!(codes(&issues), ["mod-unverified"]);
         assert_eq!(issues[0].subject.as_deref(), Some("没有哈希的"));
     }

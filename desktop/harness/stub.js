@@ -271,9 +271,9 @@
           return { name: row.name, action: 'present', detail: '本地库已有，哈希一致', sizeBytes: null };
         }
         if (row.state === 'unverified') {
-          return { name: row.name, action: 'unverified', detail: '清单没有声明哈希，下载后只记录、不校验', sizeBytes: null };
+          return { name: row.name, action: 'unverified', detail: '请让分享方补上文件的 SHA-256，再生成分享码', sizeBytes: null };
         }
-        return { name: row.name, action: 'manualDownload', detail: '在浏览器里打开文件页下载，由本程序接管并校验哈希', sizeBytes: null };
+        return { name: row.name, action: 'manualDownload', detail: '在浏览器中打开来源页，下载原文件后拖进窗口核对。', sizeBytes: null };
       });
       const blockers =
         mods.some((row) => row.source === 'bundled')
@@ -288,7 +288,7 @@
       const nexus = snapshot.environment.nexus || {};
       const mode = !nexus.apiKeyPresent ? 'offline' : nexus.premium === true ? 'premium' : 'free';
       planSeq += 1;
-      pendingPlan = { planId: 'plan-harness-' + planSeq, packName: pack.name, packVersion: pack.version, mode, items, blockers };
+      pendingPlan = { planId: 'plan-harness-' + planSeq, packId: pack.id, installed: true, canDownload: false, packName: pack.name, packVersion: pack.version, mode, items, blockers };
       pendingPackId = pack.id;
       return clone(pendingPlan);
     },

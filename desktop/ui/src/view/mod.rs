@@ -1,23 +1,17 @@
-//! 桌面视图、导航、事件与共享状态。
-//!
-//! 样式直接用原型 `design/` 里的 tokens.css 和 app.css，类名保持一致。
-//!
-//! # 板块与文件归属
-//!
-//! 每个页面一个文件，只改自己页面的文件。公共的东西（外壳、导航、状态栏、
-//! 格式化函数）在这个文件里，要动先在对话里说明。
+//! 桌面端的导航、宿主事件和页面共享状态。
 
 mod browse;
 mod launch;
 mod logs;
 mod matches;
+mod navigation;
 mod packs;
 mod saves;
 mod share;
 
 use self::{browse::Browse, launch::Launch, logs::Logs, matches::Matches, packs::Packs, saves::Saves, share::Share};
 use leptos::{prelude::*, task::spawn_local};
-use nightferry_contract::{AppEvent, LaunchRecord, PackDetail, Snapshot};
+use nightferry_contract::{AppEvent, LaunchRecord, MatchHistory, PackDetail, Snapshot};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Event, HtmlInputElement, HtmlSelectElement};
 
@@ -26,16 +20,9 @@ use crate::ipc::{self, invoke, object};
 /// 宿主发往界面的事件名，契约里写死了。
 const EVENT_NAME: &str = "nightferry://event";
 
-/// 第三个字段为真表示这一页需要 N 网授权：没有 key 时不出现在导航里。
-const PAGES: [(&str, &str, bool); 7] = [
-    ("launch", "出发", false),
-    ("saves", "存档", false),
-    ("packs", "整合包", false),
-    ("share", "分享与安装", false),
-    ("browse", "浏览", true),
-    ("matches", "战绩", false),
-    ("logs", "记录", false),
-];
+type Page = RwSignal<&'static str>;
+type Settlement = RwSignal<Option<(String, Option<String>)>>;
+type ShareIntent = RwSignal<Option<(&'static str, Option<String>)>>;
 
 pub(super) fn target_value(event: &Event) -> String {
     event
@@ -111,6 +98,8 @@ pub fn App() -> impl IntoView {
     let detail = RwSignal::new(None::<PackDetail>);
     let selected = RwSignal::new(None::<String>);
     let page = RwSignal::new("launch");
+    let history = RwSignal::new(None::<MatchHistory>);
+    let intent = ShareIntent::new(None);
     let message = RwSignal::new(None::<String>);
     let settlement = RwSignal::new(None::<(String, Option<String>)>);
 
@@ -122,11 +111,20 @@ pub fn App() -> impl IntoView {
             .unwrap_or(false)
     };
 
+    // 切换整合包或账号后，忽略仍在返回途中的旧详情。
+    let revision = RwSignal::new(0_u64);
     let load_detail = move |pack_id: String| {
+        let token = revision.get_untracked() + 1;
+        revision.set(token);
         spawn_local(async move {
             let request = object(&[("packId", JsValue::from_str(&pack_id))]);
-            match invoke::<PackDetail>("pack_detail", object(&[("request", request)])).await {
-                Ok(value) => detail.set(Some(value)),
+            let result = invoke::<PackDetail>("pack_detail", object(&[("request", request)])).await;
+            if revision.get_untracked() != token || selected.get_untracked().as_ref() != Some(&pack_id) {
+                return;
+            }
+            match result {
+                Ok(value) if selected.get_untracked().as_ref() == Some(&value.summary.id) => detail.set(Some(value)),
+                Ok(_) => (),
                 Err(error) => message.set(Some(error)),
             }
         });
@@ -136,7 +134,7 @@ pub fn App() -> impl IntoView {
         spawn_local(async move {
             match invoke::<Snapshot>("snapshot", JsValue::NULL).await {
                 Ok(value) => {
-                    if selected.get_untracked().is_none() {
+                    if !value.packs.iter().any(|p| Some(&p.id) == selected.get_untracked().as_ref()) {
                         let first = value.packs.first().map(|pack| pack.id.clone());
                         selected.set(value.active_pack_id.clone().or(first));
                     }
@@ -176,6 +174,7 @@ pub fn App() -> impl IntoView {
     let account = Memo::new(move |_| account_id(snapshot));
     Effect::new(move |_| {
         account.track();
+        detail.set(None);
         if let Some(pack_id) = selected.get() {
             load_detail(pack_id);
         }
@@ -201,7 +200,8 @@ pub fn App() -> impl IntoView {
                 ("enabled", JsValue::from_bool(enabled)),
             ]);
             match invoke::<PackDetail>("set_mod_enabled", object(&[("request", request)])).await {
-                Ok(value) => detail.set(Some(value)),
+                Ok(value) if selected.get_untracked().as_ref() == Some(&value.summary.id) => detail.set(Some(value)),
+                Ok(_) => (),
                 Err(error) => message.set(Some(error)),
             }
         });
@@ -218,7 +218,8 @@ pub fn App() -> impl IntoView {
                 ("to", JsValue::from_f64(f64::from(to))),
             ]);
             match invoke::<PackDetail>("move_mod", object(&[("request", request)])).await {
-                Ok(value) => detail.set(Some(value)),
+                Ok(value) if selected.get_untracked().as_ref() == Some(&value.summary.id) => detail.set(Some(value)),
+                Ok(_) => (),
                 Err(error) => message.set(Some(error)),
             }
         });
@@ -241,80 +242,50 @@ pub fn App() -> impl IntoView {
         });
     });
 
+    let exchange = Callback::new(move |action: &'static str| {
+        intent.set(Some((action, selected.get_untracked())));
+        page.set("share");
+    });
+    Effect::new(move |_| {
+        page.track();
+        if let Some(root) = document().document_element() {
+            root.set_scroll_top(0);
+        }
+    });
+
     view! {
-        <div class="app">
-            <div class="rail">
-                <nav data-ts-menu aria-label="主导航">
-                    <a class="brand" href="#launch" rel="home">
-                        <small>"NIGHTFERRY"</small>
-                        <b>"夜渡"</b>
-                    </a>
-                    {move || {
-                        PAGES
-                            .into_iter()
-                            .filter(|(_, _, needs_key)| !needs_key || nexus_authorized())
-                            .map(|(id, label, _)| {
-                                view! {
-                                    <a
-                                        href=format!("#{id}")
-                                        aria-current=move || (page.get() == id).then_some("page")
-                                        on:click=move |event: web_sys::MouseEvent| {
-                                            event.prevent_default();
-                                            page.set(id);
-                                        }
-                                    >
-                                        <span>{label}</span>
-                                    </a>
-                                }
-                            })
-                            .collect_view()
-                    }}
-                </nav>
-                <p class="rail-note">
-                    <b>"Mod 环境"</b>
-                    "start_online = false，不连官方服"
-                </p>
-            </div>
-            <main id="main">
-                {move || message.get().map(|text| view! { <p class="flash" role="status">{text}</p> })}
-                {move || {
-                    snapshot
-                        .get()
-                        .filter(|snapshot| snapshot.sample)
-                        .map(|_| {
-                            view! {
-                                <p class="notice" data-tone="warn">
-                                    <b>"演示数据"</b>
-                                    "没有真实游戏：宿主用的是夹具环境，存档和整合包都是示例。"
-                                </p>
-                            }
-                        })
-                }}
-                <section
-                    class="view"
-                    id="view-launch"
-                    data-view="launch"
-                    aria-label="出发"
-                    hidden=move || page.get() != "launch"
-                >
+        <div class="client">
+            <navigation::Navigation page=page snapshot=snapshot />
+            <main id="main" class="frame" tabindex="-1">
+                {move || message.get().map(|text| view! {
+                    <div class="flash" role="status">
+                        <span>{text}</span>
+                        <button class="icon-button" aria-label="关闭通知" on:click=move |_| message.set(None)>{navigation::icon("close",18)}</button>
+                    </div>
+                })}
+                <section class="view" data-single id="view-launch" data-view="launch" aria-label="首页" hidden=move || page.get() != "launch">
                     <Launch
                         snapshot=snapshot
                         detail=detail
                         selected=selected
                         on_select=on_select
                         on_toggle=on_toggle
-                        on_move=on_move
                         on_launch=on_launch
+                        page=page
+                        exchange=exchange
+                        history=history
+                        settlement=settlement
                     />
                 </section>
                 <section class="view" data-single id="view-saves" data-view="saves" aria-label="存档" hidden=move || page.get() != "saves">
                     <Saves snapshot=snapshot selected=selected message=message />
                 </section>
-                <section class="view" data-single id="view-packs" data-view="packs" aria-label="整合包" hidden=move || page.get() != "packs">
-                    <Packs snapshot=snapshot />
+                <section class="view" data-single id="view-packs" data-view="packs" aria-label="模组" hidden=move || page.get() != "packs">
+                    <launch::Mods detail=detail page=page exchange=exchange on_move=on_move on_toggle=on_toggle />
+                    <Packs snapshot=snapshot selected=selected on_select=on_select />
                 </section>
                 <section class="view" data-single id="view-share" data-view="share" aria-label="分享与安装" hidden=move || page.get() != "share">
-                    <Share page=page />
+                    <Share page=page intent=intent selected=selected />
                 </section>
                 <section
                     class="view"
@@ -327,10 +298,11 @@ pub fn App() -> impl IntoView {
                     {move || nexus_authorized().then(|| view! { <Browse /> })}
                 </section>
                 <section class="view" data-single id="view-matches" data-view="matches" aria-label="战绩" hidden=move || page.get() != "matches">
-                    <Matches snapshot=snapshot page=page message=message settlement=settlement />
+                    <Matches snapshot=snapshot page=page message=message settlement=settlement history=history />
                 </section>
                 <section class="view" data-single id="view-logs" data-view="logs" aria-label="记录" hidden=move || page.get() != "logs">
                     <Logs snapshot=snapshot />
+                    {move || snapshot.get().map(|s| view! { <launch::Facts environment=s.environment /> })}
                 </section>
             </main>
             <StatusBar snapshot=snapshot />
@@ -341,7 +313,7 @@ pub fn App() -> impl IntoView {
 #[component]
 fn StatusBar(snapshot: RwSignal<Option<Snapshot>>) -> impl IntoView {
     view! {
-        <footer class="statusbar" id="statusbar">
+        <footer class="frame statusbar" id="statusbar">
             {move || {
                 let Some(snapshot) = snapshot.get() else {
                     return view! { <div class="env"></div> }.into_any();

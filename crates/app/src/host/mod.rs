@@ -252,6 +252,7 @@ impl Host {
     }
 
     fn snapshot_for(&mut self, mut scan: SaveScan) -> Snapshot {
+        self.accept_installs();
         self.reap_launches();
         self.last_discovery = Some(scan.info.clone());
         let slots = match scan.selected.as_ref().map(|account| save_facts(&account.dir)) {
@@ -383,7 +384,7 @@ impl Host {
             return Err(app_error("state-unreadable", format!("无法读取原来的状态，已停止覆盖 {}。{error}", path.display())));
         }
         let bytes = serde_json::to_vec_pretty(&self.state).map_err(|e| app_error("state-invalid", e.to_string()))?;
-        crate::state::write_json(path, &bytes).map_err(|e| io_error("无法保存本地状态", e))
+        crate::state::write_atomic(path, &bytes).map_err(|e| io_error("无法保存本地状态", e))
     }
 
     fn persist(&self) {
