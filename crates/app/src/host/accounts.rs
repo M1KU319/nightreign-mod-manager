@@ -331,7 +331,7 @@ mod tests {
     fn missing_root_and_failed_scans_preserve_tags_and_show_expected_path() {
         let root = temp_root("存档 目录");
         let mut host = steam_host(root.clone(), Arc::default());
-        let dir = root.join("appdata/Nightreign");
+        let dir = root.join("appdata").join("Nightreign");
         let moved = root.join("temporarily-away");
         host.set_save_tags(&SetSaveTagsRequest {
             file_name: "NR0000.sl2".into(),
