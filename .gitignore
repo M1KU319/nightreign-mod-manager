@@ -1,0 +1,39 @@
+# Cargo and generated Tauri / WASM files. Track both Cargo.lock files.
+target/
+/desktop/ui/dist/
+/desktop/shell/gen/
+node_modules/
+
+# Local tools, verification artifacts and machine-specific notes
+/.scratch/
+/.minimax/
+/.taste-skill/
+/HANDOFF.md
+/VERIFICATION.md
+.DS_Store
+Thumbs.db
+*.log
+
+# Reference material and local game data
+/The Art Of Elden Ring Nightreign.pdf
+/packs/
+/library/
+/backups/
+/downloads/
+/state.json
+*.sl2
+*.sl2.bak
+*.me3
+*.dll
+*.exe
+*.msi
+
+# Private configuration and signing keys
+.env
+.env.*
+!.env.example
+api-key
+*.pem
+*.key
+*.p12
+*.pfx

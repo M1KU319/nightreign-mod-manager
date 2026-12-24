@@ -1,0 +1,9 @@
+/* Inter — SIL Open Font License 1.1，许可全文见同目录 OFL.txt。
+ * 来源：https://github.com/google/fonts/tree/main/ofl/inter */
+@font-face {
+  font-family: "Inter";
+  src: url("Inter-VF.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}

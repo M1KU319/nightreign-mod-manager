@@ -1,0 +1,21 @@
+# 夜渡的桌面端：Tauri 壳和 Leptos 界面。
+#
+# 单独一个工作区：壳带着 Tauri 的重依赖，界面只编到 wasm32-unknown-unknown，
+# 根工作区的 `cargo test --workspace` 不会碰到它们。
+[workspace]
+resolver = "3"
+members = ["shell", "ui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+nightferry-app = { path = "../crates/app" }
+nightferry-contract = { path = "../crates/contract" }
+nightferry-platform = { path = "../crates/platform" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

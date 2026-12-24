@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>夜渡 · 黑夜君临整合包启动器（界面原型）</title>
+    <link rel="stylesheet" href="fonts/cinzel/font.css" />
+    <link rel="stylesheet" href="fonts/noto-serif-sc/font.css" />
+    <link rel="stylesheet" href="fonts/inter/font.css" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="menu.css" />
+    <link rel="stylesheet" href="app.css" />
+    <script src="menu.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="app">
+      <div class="rail">
+        <nav data-ts-menu aria-label="主导航">
+          <a class="brand" href="#launch" rel="home"><small>NIGHTFERRY</small><b>夜渡</b></a>
+          <a href="#launch" aria-current="page">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19V5h9" /><path d="M10 14 19 5" /><path d="M14 5h5v5" /></svg>
+            <span>出发</span>
+          </a>
+          <a href="#saves">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16v11H4z" /><path d="M4 8l2-3h12l2 3" /><path d="M9 13h6" /></svg>
+            <span>存档</span>
+          </a>
+          <a href="#packs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7v10l8 4 8-4V7z" /><path d="M4 7l8 4 8-4" /><path d="M12 11v10" /></svg>
+            <span>整合包</span>
+          </a>
+          <a href="#share">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="2" /><circle cx="18" cy="6" r="2" /><circle cx="18" cy="18" r="2" /><path d="M8 11l8-4" /><path d="M8 13l8 4" /></svg>
+            <span>分享与安装</span>
+          </a>
+          <a href="#browse">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="6" /><rect x="14" y="4" width="6" height="6" /><rect x="4" y="14" width="6" height="6" /><rect x="14" y="14" width="6" height="6" /></svg>
+            <span>浏览</span>
+          </a>
+          <a href="#logs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6h14" /><path d="M5 12h14" /><path d="M5 18h9" /></svg>
+            <span>记录</span>
+          </a>
+        </nav>
+        <p class="rail-note"><b>Mod 环境</b>start_online = false，不连官方服</p>
+      </div>
+
+      <main id="main">
+        <p class="flash" id="flash" role="status" aria-live="polite" hidden></p>
+        <section class="view" id="view-launch" data-view="launch" aria-label="出发"></section>
+        <section class="view" id="view-saves" data-view="saves" data-single hidden></section>
+        <section class="view" id="view-packs" data-view="packs" hidden></section>
+        <section class="view" id="view-share" data-view="share" data-single hidden></section>
+        <section class="view" id="view-browse" data-view="browse" data-single hidden></section>
+        <section class="view" id="view-logs" data-view="logs" data-single hidden></section>
+      </main>
+
+      <footer class="statusbar" id="statusbar"></footer>
+    </div>
+
+    <dialog id="new-save" aria-labelledby="new-save-title">
+      <form method="dialog" id="new-save-form">
+        <h2 id="new-save-title">新建存档副本</h2>
+        <p class="dialog-note">新存档与底本内容相同，之后各自独立演化。首次启动时由 me3 从底本复制。</p>
+        <label class="field"><span>底本</span><select id="new-save-base"></select></label>
+        <label class="field"><span>新文件名</span><input id="new-save-name" type="text" readonly /></label>
+        <label class="field"><span>绑定到整合包</span><select id="new-save-pack"></select></label>
+        <div class="dialog-actions">
+          <button type="button" class="ts-button quiet" id="new-save-cancel">取消</button>
+          <button type="submit" class="ts-button" id="new-save-create">创建</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

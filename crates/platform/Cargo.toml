@@ -1,0 +1,21 @@
+[package]
+name = "nightferry-platform"
+description = "夜渡的平台抽象：Steam 路径探测、存档目录、协议注册、进程检测、启动 me3"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "nightferry_platform"
+path = "src/lib.rs"
+
+[dependencies]
+nightferry-domain.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+sysinfo.workspace = true
+winreg.workspace = true

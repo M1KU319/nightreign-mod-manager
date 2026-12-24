@@ -1,0 +1,10 @@
+/* Noto Serif SC — SIL Open Font License 1.1，许可全文见同目录 OFL.txt。
+ * 来源：https://github.com/google/fonts/tree/main/ofl/notoserifsc
+ * 可变字体，完整收录简体中文字形（25 MB）；Mod 名和日志里的字无法穷举，所以不裁剪子集。 */
+@font-face {
+  font-family: "Noto Serif SC";
+  src: url("NotoSerifSC-VF.ttf") format("truetype");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}

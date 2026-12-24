@@ -1,0 +1,20 @@
+[package]
+name = "nightferry-ui"
+description = "夜渡界面：Leptos，编译到 WebAssembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nightferry-contract.workspace = true
+leptos = { version = "0.8.23", features = ["csr"] }
+# 与 .scratch/tools 里的 wasm-bindgen CLI 同版本；两者版本必须一致。
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Event", "EventTarget", "HtmlDialogElement", "HtmlInputElement", "HtmlSelectElement", "MouseEvent", "SubmitEvent"] }
+serde.workspace = true
+serde_json.workspace = true
+console_error_panic_hook = "0.1"

@@ -1,0 +1,69 @@
+# Windows 构建与测试。
+#
+# 触发：推送到 main、PR、手动触发。
+# 前提：
+# - 仓库包含完整源码（crates/ 与 desktop/；desktop/ 是独立工作区）。
+# - 本工作流不需要任何密钥，只产出未签名的安装包。
+# - 以后启用代码签名 / 自动更新时，在仓库 Secrets 里补：
+#     TAURI_SIGNING_PRIVATE_KEY、TAURI_SIGNING_PRIVATE_KEY_PASSWORD（更新包签名），
+#     以及 Windows 代码签名证书与密码（交给签名步骤读取，不要把证书提交进仓库）。
+# - wasm-bindgen-cli 的版本必须与 desktop/ui/Cargo.toml 里 wasm-bindgen 的版本一致
+#   （当前 0.2.130）；升级界面依赖时同步改这里。
+# - desktop/shell/tauri.conf.json 里 bundle.active 为 false；这里用 --config 仅在 CI 中启用
+#   打包（NSIS + MSI），并指定 Windows 需要的 icons/icon.ico（已随仓库提交）。
+# - 换成 Tauri 官方 action 时同样要传 --config 启用 bundle，并先跑 desktop/build-ui.sh。
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: 根工作区测试
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: 运行根工作区测试
+        run: cargo test --workspace
+
+  desktop:
+    name: 桌面端构建
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 Rust 工具链（含 wasm32 目标）
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: 安装 wasm-bindgen-cli
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - name: 构建界面（Leptos -> WASM -> desktop/ui/dist）
+        shell: bash
+        env:
+          WASM_BINDGEN: wasm-bindgen
+        run: sh desktop/build-ui.sh
+      - name: 安装 Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: 构建安装包（NSIS + MSI）
+        working-directory: desktop/shell
+        shell: bash
+        run: |
+          cargo tauri build --config '{"bundle":{"active":true,"targets":["nsis","msi"],"icon":["icons/icon.ico","icons/icon.png"]}}'
+      - name: 上传安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightferry-windows-installers
+          if-no-files-found: error
+          path: |
+            desktop/target/release/bundle/nsis/*.exe
+            desktop/target/release/bundle/msi/*.msi

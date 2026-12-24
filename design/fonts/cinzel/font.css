@@ -1,0 +1,9 @@
+/* Cinzel — SIL Open Font License 1.1，许可全文见同目录 OFL.txt。
+ * 来源：https://github.com/google/fonts/tree/main/ofl/cinzel */
+@font-face {
+  font-family: "Cinzel";
+  src: url("Cinzel-VF.ttf") format("truetype");
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}

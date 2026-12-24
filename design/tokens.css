@@ -1,0 +1,70 @@
+/* 夜渡设计令牌。
+ *
+ * 原型（design/index.html）与 Rust 界面共用这一份。
+ * 颜色取自两处：官方网站的 CSS（近黑蓝、钢蓝、冰蓝、雾白），
+ * 以及设定集与主视觉的取色（灰绿的白天、金色的树、琥珀与红的余烬）。
+ * 约定：冷色是常态，暖色只留给风险与需要停下来的事。
+ */
+:root {
+  color-scheme: dark;
+
+  /* 底与面：夜色 */
+  --bg: #050712;
+  --surface-1: #0a0f1f;
+  --surface-2: #101730;
+  --surface-3: #17203f;
+  --line: #232d4d;
+  --line-strong: #33406a;
+
+  /* 文字 */
+  --text-1: #eff5f5;
+  --text-2: #a7b4c8;
+  --text-3: #73839b;
+
+  /* 潮：交互强调色 */
+  --tide: #7ba5d7;
+  --tide-strong: #a9c8ee;
+  --tide-dim: #2a4268;
+  --steel: #6d8fa5;
+
+  /* 月：主按钮 */
+  --moon: #dbebff;
+  --moon-ink: #070b18;
+
+  /* 语义色 */
+  --gold: #c6a971;
+  --sage: #9db09a;
+  --ember: #d4692e;
+  --ember-text: #f0a26b;
+  --blood: #e0564a;
+  --blood-text: #f29a90;
+  --haze: #8366b4;
+  --haze-text: #c9b8ea;
+
+  /* 字体 */
+  --font-brand: "Cinzel", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --font-display: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --font-ui: "Inter", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "Hiragino Sans GB", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Consolas", monospace;
+
+  /* 字号 */
+  --fs-micro: 0.8125rem;
+  --fs-body: 0.9375rem;
+  --fs-base: 1rem;
+  --fs-lg: 1.25rem;
+  --fs-xl: 1.75rem;
+  --fs-2xl: 2.5rem;
+
+  /* 间距 */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --s-7: 3rem;
+
+  --radius: 3px;
+  --radius-lg: 6px;
+  --focus: 2px solid var(--tide);
+}
