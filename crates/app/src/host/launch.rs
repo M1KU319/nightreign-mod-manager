@@ -44,7 +44,8 @@ impl Host {
         let savefile = self
             .bound_save(&request.pack_id)
             .ok_or_else(|| app_error("save-unbound", "整合包没有绑定存档"))?;
-        let mods = self.resolve_mods(pack, &data_dir)?;
+        let mut mods = self.resolve_mods(pack, &data_dir)?;
+        let added_meter = self.attach_damage_meter(pack, &mut mods)?;
         self.place_config(pack, &data_dir)?;
 
         let profile = Me3Profile::from_resolved(Some(savefile.clone()), &mods).render();
@@ -68,7 +69,8 @@ impl Host {
             pack_id: request.pack_id.clone(),
             pack_name: pack.manifest.pack.name.clone(),
             save_file: savefile.as_str().to_owned(),
-            mod_names: pack.manifest.enabled_mods().map(|entry| entry.name.clone()).collect(),
+            mod_names: pack.manifest.enabled_mods().map(|entry| entry.name.clone())
+                .chain(added_meter.then(|| "DamageMeter".to_owned())).collect(),
             outcome: LaunchOutcome::Running,
             detail: None,
         };
@@ -121,7 +123,7 @@ impl Host {
             })
             .collect()
     }
-    fn mod_root(&self, pack_id: &str, data_dir: &Path, entry: &ModEntry) -> Result<PathBuf, AppError> {
+    pub(super) fn mod_root(&self, pack_id: &str, data_dir: &Path, entry: &ModEntry) -> Result<PathBuf, AppError> {
         match entry.source() {
             Ok(ModSource::Bundled { path }) => Ok(data_dir.join("packs").join(pack_id).join(path)),
             Ok(ModSource::Nexus { .. }) => {

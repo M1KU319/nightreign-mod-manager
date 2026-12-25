@@ -1,5 +1,8 @@
 //! 本地战绩。只接收明确的结算结果，绝不把 me3 退出码当成一局游戏的胜负。
 
+mod meter_format;
+mod meter_watch;
+
 use std::{
     collections::BTreeSet,
     fs,
@@ -23,6 +26,7 @@ const MAX_HISTORY_BYTES: u64 = 32 * 1024 * 1024;
 #[derive(Default)]
 pub(super) struct MatchWatcher {
     session: Option<Session>,
+    meter: meter_watch::MeterWatch,
     last_error: Option<(String, String)>,
 }
 
@@ -31,7 +35,6 @@ struct Session {
     started: Instant,
     seen_game: bool,
     stopped_polls: u8,
-    recorded: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -39,6 +42,8 @@ struct Session {
 struct Archive {
     schema_version: u32,
     records: Vec<MatchRecord>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    removed_meter_ids: BTreeSet<String>,
 }
 
 fn invalid(message: impl Into<String>) -> AppError {
@@ -98,6 +103,7 @@ impl Archive {
                 return Ok(Self {
                     schema_version: 1,
                     records: vec![],
+                    removed_meter_ids: BTreeSet::new(),
                 });
             }
             Err(e) => return Err(io_error("无法读取战绩文件", e)),
@@ -213,7 +219,7 @@ impl Host {
             validate(&mut result, finished)?;
             record.finished_unix_ms = finished;
             record.result = result;
-            if record.source == MatchSource::File {
+            if matches!(record.source, MatchSource::File | MatchSource::DamageMeter) {
                 record.source = MatchSource::Corrected;
             }
             id.clone()
@@ -239,9 +245,6 @@ impl Host {
             id
         };
         archive.write(&root)?;
-        if request.match_id.is_none() {
-            self.mark_recorded(steam_id);
-        }
         Ok(archive.history(&root, steam_id, Some(saved_id)))
     }
 
@@ -257,7 +260,11 @@ impl Host {
             .iter()
             .position(|r| r.match_id == request.match_id)
             .ok_or_else(|| app_error("match-not-found", "找不到这条战绩，请刷新"))?;
-        archive.records.remove(pos);
+        let removed = archive.records.remove(pos);
+        // 原始统计文件保留在模组目录，用户删掉的记录不能在下次启动时复活。
+        if removed.match_id.starts_with("meter-") {
+            archive.removed_meter_ids.insert(removed.match_id);
+        }
         archive.write(&root)?;
         Ok(archive.history(&root, steam_id, None))
     }
@@ -268,14 +275,7 @@ impl Host {
             started: Instant::now(),
             seen_game: false,
             stopped_polls: 0,
-            recorded: false,
         });
-    }
-
-    fn mark_recorded(&mut self, id: &str) {
-        if let Some(session) = self.matches.session.as_mut().filter(|s| s.steam_id == id) {
-            session.recorded = true;
-        }
     }
 
     /// 由桌面壳每秒调用。每份结算独立入账，一次启动可以打多局。
@@ -284,7 +284,9 @@ impl Host {
             self.matches.session = None;
             return;
         };
-        match self.receive_matches(&id) {
+        let auto = self.poll_meter(&id);
+        let inbox = self.receive_matches(&id);
+        match auto.and(inbox) {
             Ok(()) => self.matches.last_error = None,
             Err(error) => {
                 let problem = (id.clone(), error.message.clone());
@@ -323,17 +325,10 @@ impl Host {
                 if session.stopped_polls < 2 {
                     return;
                 }
-                let prompt = !session.recorded;
                 self.matches.session = None;
                 self.emit(AppEvent::StateChanged {
                     reason: "game-stopped".into(),
                 });
-                if prompt && self.save_dir().is_ok() {
-                    self.emit(AppEvent::Settlement {
-                        steam_id: id,
-                        match_id: None,
-                    });
-                }
             }
             // 首次看到游戏进程前、或无法查询时，都不能推断游戏已结束。
             _ => session.stopped_polls = 0,
@@ -397,7 +392,6 @@ impl Host {
         }
         if let Some((_, match_id)) = latest {
             archive.write(&root)?;
-            self.mark_recorded(id);
             self.emit(AppEvent::Settlement {
                 steam_id: id.to_owned(),
                 match_id: Some(match_id),
@@ -715,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn exit_only_prompts_after_observed_game_and_does_not_create_a_match() {
+    fn exit_never_prompts_or_creates_a_match() {
         let (mut host, running, events) = watched_host("match-prompt");
         host.watch_match_session();
         host.poll_matches();
@@ -731,7 +725,7 @@ mod tests {
         host.poll_matches();
         assert!(matches!(
             events.lock().unwrap().as_slice(),
-            [AppEvent::StateChanged { .. }, AppEvent::StateChanged { reason }, AppEvent::Settlement { match_id: None, .. }]
+            [AppEvent::StateChanged { .. }, AppEvent::StateChanged { reason }]
             if reason == "game-stopped"
         ));
         assert!(history(&host, A).matches.is_empty());
@@ -749,7 +743,7 @@ mod tests {
                 .iter()
                 .filter(|event| matches!(event, AppEvent::Settlement { .. }))
                 .count(),
-            1
+            0
         );
     }
 }

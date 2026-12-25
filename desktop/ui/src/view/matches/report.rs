@@ -17,7 +17,8 @@ pub(super) fn ResultPanel(
     let source = match record.source {
         MatchSource::Manual => "手动记录",
         MatchSource::File => "本地文件",
-        MatchSource::Corrected => "本地文件 · 已修订",
+        MatchSource::DamageMeter => "自动统计 · DamageMeter",
+        MatchSource::Corrected => "已修订",
     };
     let time = date_label(record.finished_unix_ms);
     let elapsed = result
@@ -61,6 +62,9 @@ pub(super) fn ResultPanel(
         ));
     } else if report.team_damage_taken == Some(0) {
         notes.push("全队承伤为 0，本局无承伤占比。".into());
+    }
+    if (missing > 0 || missing_taken > 0) && record.source == MatchSource::DamageMeter {
+        notes.push("队友也需要开启 DamageMeter，数据同步后会自动更新。".into());
     }
     if notes.is_empty() {
         notes.push("输出和承伤分别按全队总量计算，秒伤按整局时长计算。".into());

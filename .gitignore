@@ -2,6 +2,7 @@
 target/
 /desktop/ui/dist/
 /desktop/shell/gen/
+/desktop/shell/meter/
 node_modules/
 
 # Local tools, verification artifacts and machine-specific notes

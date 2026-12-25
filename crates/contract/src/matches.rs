@@ -15,7 +15,24 @@ pub enum MatchOutcome {
 pub enum MatchSource {
     Manual,
     File,
+    DamageMeter,
     Corrected,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DamageMeterStatus {
+    pub available: bool,
+    pub enabled: bool,
+    pub provided_packs: Vec<String>,
+    pub disabled_packs: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetDamageMeterRequest {
+    pub steam_id: String,
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

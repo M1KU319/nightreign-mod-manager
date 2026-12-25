@@ -24,6 +24,7 @@ pub(crate) struct State {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct AccountState {
+    pub damage_meter: bool,
     /// 整合包标识 → 绑定的存档文件名。
     pub bindings: BTreeMap<String, String>,
     /// 名字已经取好、文件还没落盘的存档。me3 首次启动时从原版存档复制。

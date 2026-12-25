@@ -8,6 +8,14 @@ use tauri::State;
 use super::{AppState, CommandResult, lock};
 
 #[tauri::command]
+pub fn set_damage_meter(
+    state: State<'_, AppState>,
+    request: nightferry_contract::SetDamageMeterRequest,
+) -> CommandResult<nightferry_contract::Snapshot> {
+    lock(&state)?.set_damage_meter(&request)
+}
+
+#[tauri::command]
 pub fn match_history(
     state: State<'_, AppState>,
     request: MatchHistoryRequest,

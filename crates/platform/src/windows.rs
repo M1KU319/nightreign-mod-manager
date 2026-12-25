@@ -97,9 +97,11 @@ impl Platform for WindowsPlatform {
         if let Some(install_dir) =
             read_registry_string(HKEY_CURRENT_USER, ME3_REGISTRY_KEY, &key_display, "Install_Dir")?
         {
-            let candidate = PathBuf::from(install_dir.trim()).join(ME3_EXECUTABLE);
-            if candidate.is_file() {
-                executable = Some(candidate);
+            let root = Path::new(install_dir.trim());
+            if root.is_absolute() {
+                executable = [root.join("bin").join(ME3_EXECUTABLE), root.join(ME3_EXECUTABLE)]
+                    .into_iter()
+                    .find(|candidate| candidate.is_file());
             }
         }
         let executable = match executable {

@@ -43,6 +43,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: 安装 Rust 工具链（含 wasm32 目标）
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -70,11 +72,28 @@ jobs:
           path: target/ui-checks/*.png
       - name: 安装 Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
+      - name: 检出固定版本的 DamageMeter 源码
+        uses: actions/checkout@v4
+        with:
+          repository: aa903061825/NightreignModSource
+          ref: d191fb9f131056ea28b892f8f62c20821ed12426
+          path: .scratch/meter-source
+          persist-credentials: false
+          sparse-checkout: |
+            native/DamageMeter
+            native/common
+      - name: 构建可选伤害统计模组并核对附带资源
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: 'Pillow>=10.1'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install Pillow' }
+          ./desktop/build-meter.ps1
       - name: 构建安装包（NSIS + MSI）
         working-directory: desktop/shell
         shell: bash
         run: |
-          cargo tauri build --config '{"bundle":{"active":true,"targets":["nsis","msi"],"icon":["icons/icon.ico","icons/icon.png"]}}'
+          cargo tauri build --config '{"bundle":{"active":true,"targets":["nsis","msi"],"icon":["icons/icon.ico","icons/icon.png"],"resources":["meter/"]}}'
+          diff -qr meter ../target/release/meter
       - name: 上传安装包
         uses: actions/upload-artifact@v4
         with:

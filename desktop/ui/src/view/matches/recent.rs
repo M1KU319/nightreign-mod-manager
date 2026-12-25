@@ -21,7 +21,11 @@ pub(in crate::view) fn Recent(
     let open = Callback::new(move |()| {
         if let Some(id) = account.get_untracked() {
             let match_id = latest.with_untracked(|report| report.as_ref().map(|r| r.record.match_id.clone()));
-            settlement.set(Some((id, match_id)));
+            if match_id.is_some() {
+                settlement.set(Some((id, match_id)));
+            } else {
+                page.set("matches");
+            }
         } else {
             page.set("saves");
         }
@@ -40,7 +44,7 @@ pub(in crate::view) fn Recent(
                     <div class="empty-state">
                         {icon("trophy",34)}<p>{if account.get().is_some() { "还没有战绩" } else { "请先确认 Steam 账号" }}</p>
                         <button class="btn outline" on:click=move |_| open.run(())>
-                            {if account.get().is_some() { "记录一局" } else { "查看存档" }}
+                            {if account.get().is_some() { "查看自动统计" } else { "查看存档" }}
                         </button>
                     </div>
                 }.into_any(),

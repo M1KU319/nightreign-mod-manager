@@ -1,0 +1,175 @@
+{
+  "schema": "EldenNR.DamageMeter.Run.v1",
+  "serial": 42,
+  "startedAt": 1772588600,
+  "durationMs": 1800000,
+  "combatMs": 240000,
+  "outcome": "victory",
+  "finished": true,
+  "expedition": "109775240000000000",
+  "difficulty": {
+    "mode": "normal",
+    "level": null
+  },
+  "unattributed": 0,
+  "bosses": [
+    "三头犬"
+  ],
+  "players": [
+    {
+      "id": "76561198000000001",
+      "name": "队友 1",
+      "hero": 2,
+      "local": false,
+      "inParty": true,
+      "synced": true,
+      "damage": 36000,
+      "taken": 1500,
+      "kills": 0,
+      "hits": 72,
+      "dot": 0,
+      "summon": 0,
+      "types": {"physical":36000,"magic":0,"fire":0,"lightning":0,"holy":0},
+      "ailments": {"bleed":{"buildup":0,"procs":0},"frost":{"buildup":0,"procs":0},"poison":{"buildup":0,"procs":0},"rot":{"buildup":0,"procs":0},"sleep":{"buildup":0,"procs":0},"madness":{"buildup":0,"procs":0},"deathBlight":{"buildup":0,"procs":0}}
+    },
+    {
+      "id": "76561198000000000",
+      "name": "自己",
+      "hero": 0,
+      "local": true,
+      "inParty": true,
+      "synced": true,
+      "damage": 24000,
+      "taken": 2400,
+      "kills": 1,
+      "hits": 48,
+      "dot": 0,
+      "summon": 0,
+      "types": {"physical":24000,"magic":0,"fire":0,"lightning":0,"holy":0},
+      "ailments": {"bleed":{"buildup":0,"procs":0},"frost":{"buildup":0,"procs":0},"poison":{"buildup":0,"procs":0},"rot":{"buildup":0,"procs":0},"sleep":{"buildup":0,"procs":0},"madness":{"buildup":0,"procs":0},"deathBlight":{"buildup":0,"procs":0}}
+    },
+    {
+      "id": "76561198000000002",
+      "name": "队友 2",
+      "hero": 1,
+      "local": false,
+      "inParty": true,
+      "synced": true,
+      "damage": 12000,
+      "taken": 2100,
+      "kills": 0,
+      "hits": 24,
+      "dot": 0,
+      "summon": 0,
+      "types": {"physical":12000,"magic":0,"fire":0,"lightning":0,"holy":0},
+      "ailments": {"bleed":{"buildup":0,"procs":0},"frost":{"buildup":0,"procs":0},"poison":{"buildup":0,"procs":0},"rot":{"buildup":0,"procs":0},"sleep":{"buildup":0,"procs":0},"madness":{"buildup":0,"procs":0},"deathBlight":{"buildup":0,"procs":0}}
+    }
+  ],
+  "kudos": [],
+  "fights": [
+    {
+      "startMs": 120000,
+      "durationMs": 60000,
+      "boss": false,
+      "bossName": "",
+      "bossMaxHp": 0,
+      "unattributed": 0,
+      "rows": [
+        {
+          "id": "76561198000000001",
+          "name": "队友 1",
+          "hero": 2,
+          "local": false,
+          "inParty": true,
+          "synced": true,
+          "damage": 9000,
+          "taken": 1000,
+          "kills": 0
+        },
+        {
+          "id": "76561198000000000",
+          "name": "自己",
+          "hero": 0,
+          "local": true,
+          "inParty": true,
+          "synced": true,
+          "damage": 6000,
+          "taken": 1200,
+          "kills": 0
+        },
+        {
+          "id": "76561198000000002",
+          "name": "队友 2",
+          "hero": 1,
+          "local": false,
+          "inParty": true,
+          "synced": true,
+          "damage": 3000,
+          "taken": 1000,
+          "kills": 0
+        }
+      ]
+    },
+    {
+      "startMs": 1610000,
+      "durationMs": 180000,
+      "boss": true,
+      "bossName": "三头犬",
+      "bossMaxHp": 54000,
+      "unattributed": 0,
+      "rows": [
+        {
+          "id": "76561198000000001",
+          "name": "队友 1",
+          "hero": 2,
+          "local": false,
+          "inParty": true,
+          "synced": true,
+          "damage": 27000,
+          "taken": 500,
+          "kills": 0,
+          "hits": 54,
+          "dot": 0,
+          "summon": 0,
+          "types": {"physical":27000,"magic":0,"fire":0,"lightning":0,"holy":0},
+          "ailments": {"bleed":{"buildup":0,"procs":0},"frost":{"buildup":0,"procs":0},"poison":{"buildup":0,"procs":0},"rot":{"buildup":0,"procs":0},"sleep":{"buildup":0,"procs":0},"madness":{"buildup":0,"procs":0},"deathBlight":{"buildup":0,"procs":0}}
+        },
+        {
+          "id": "76561198000000000",
+          "name": "自己",
+          "hero": 0,
+          "local": true,
+          "inParty": true,
+          "synced": true,
+          "damage": 18000,
+          "taken": 1200,
+          "kills": 1,
+          "hits": 36,
+          "dot": 0,
+          "summon": 0,
+          "types": {"physical":18000,"magic":0,"fire":0,"lightning":0,"holy":0},
+          "ailments": {"bleed":{"buildup":0,"procs":0},"frost":{"buildup":0,"procs":0},"poison":{"buildup":0,"procs":0},"rot":{"buildup":0,"procs":0},"sleep":{"buildup":0,"procs":0},"madness":{"buildup":0,"procs":0},"deathBlight":{"buildup":0,"procs":0}}
+        },
+        {
+          "id": "76561198000000002",
+          "name": "队友 2",
+          "hero": 1,
+          "local": false,
+          "inParty": true,
+          "synced": true,
+          "damage": 9000,
+          "taken": 1100,
+          "kills": 0,
+          "hits": 18,
+          "dot": 0,
+          "summon": 0,
+          "types": {"physical":9000,"magic":0,"fire":0,"lightning":0,"holy":0},
+          "ailments": {"bleed":{"buildup":0,"procs":0},"frost":{"buildup":0,"procs":0},"poison":{"buildup":0,"procs":0},"rot":{"buildup":0,"procs":0},"sleep":{"buildup":0,"procs":0},"madness":{"buildup":0,"procs":0},"deathBlight":{"buildup":0,"procs":0}}
+        }
+      ]
+    }
+  ],
+  "map": null,
+  "phases": [],
+  "events": []
+}

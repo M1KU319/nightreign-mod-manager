@@ -11,12 +11,44 @@
 mod commands;
 mod platform;
 
-use std::{sync::Mutex, thread, time::Duration};
+use std::{
+    sync::{Mutex, mpsc},
+    thread,
+    time::Duration,
+};
 
 use nightferry_contract::AppEvent;
-use tauri::{Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, UserAttentionType};
 
 use commands::{AppState, EVENT_NAME};
+
+/// 只有已经写入战绩的对局才需要唤起窗口。退出游戏、导入失败等都不能抢焦点。
+fn settlement_account(event: &AppEvent) -> Option<&str> {
+    match event {
+        AppEvent::Settlement {
+            steam_id,
+            match_id: Some(id),
+        } if !id.trim().is_empty() && !steam_id.is_empty() => Some(steam_id),
+        _ => None,
+    }
+}
+
+fn show_settlement_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if !matches!(window.is_visible(), Ok(true)) {
+        let _ = window.show();
+    }
+    if !matches!(window.is_minimized(), Ok(false)) {
+        let _ = window.unminimize();
+    }
+    let _ = window.set_focus();
+    // 独占全屏或系统的前台限制可能阻止切换窗口。此时只闪烁任务栏，不强制置顶。
+    if !matches!(window.is_focused(), Ok(true)) {
+        let _ = window.request_user_attention(Some(UserAttentionType::Informational));
+    }
+}
 
 fn main() {
     // nxm:// 深链与单实例：第二个实例（例如浏览器用 nxm:// 协议再启动一次）把链接转给
@@ -57,6 +89,7 @@ fn main() {
             commands::saves::set_save_tags,
             commands::launch::launch,
             commands::matches::match_history,
+            commands::matches::set_damage_meter,
             commands::matches::save_match,
             commands::matches::delete_match,
             commands::browse::browse_list,
@@ -70,10 +103,19 @@ fn main() {
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
+            let (wake, pending_settlement) = mpsc::channel::<String>();
             if let Ok(mut host) = app.state::<AppState>().host.lock() {
+                #[cfg(target_os = "windows")]
+                if let Ok(resources) = app.path().resource_dir() {
+                    host.set_meter_resources(resources.join("meter"));
+                }
                 let emitter = handle.clone();
                 host.set_notifier(move |event: AppEvent| {
-                    let _ = emitter.emit(EVENT_NAME, event);
+                    if emitter.emit(EVENT_NAME, &event).is_ok()
+                        && let Some(steam_id) = settlement_account(&event)
+                    {
+                        let _ = wake.send(steam_id.to_owned());
+                    }
                 });
             }
             // 定时把收到的 nxm:// 链接交给宿主（宿主会转给正在等待的安装任务）。
@@ -95,6 +137,16 @@ fn main() {
                 }
                 host.poll_save_accounts();
                 host.poll_matches();
+                // 同一轮收到多份结算只唤起一次。窗口查询会等待 UI 线程，
+                // 此时前端也可能正请求战绩，所以先核对账号并释放宿主锁。
+                let show = pending_settlement
+                    .try_iter()
+                    .last()
+                    .is_some_and(|id| host.ensure_save_account(&id).is_ok());
+                drop(host);
+                if show {
+                    show_settlement_window(&handle);
+                }
             });
             Ok(())
         })
@@ -124,4 +176,30 @@ fn main() {
         #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
         let _ = (&_handle, &event);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_saved_settlements_wake_the_window() {
+        let event = |id: Option<&str>| AppEvent::Settlement {
+            steam_id: "76561198000000000".into(),
+            match_id: id.map(str::to_owned),
+        };
+        assert_eq!(
+            settlement_account(&event(Some("file-round-1"))),
+            Some("76561198000000000")
+        );
+        assert_eq!(settlement_account(&event(None)), None);
+        assert_eq!(settlement_account(&event(Some("  "))), None);
+        assert_eq!(
+            settlement_account(&AppEvent::MatchImportFailed {
+                steam_id: "76561198000000000".into(),
+                message: "文件格式错误".into(),
+            }),
+            None
+        );
+    }
 }

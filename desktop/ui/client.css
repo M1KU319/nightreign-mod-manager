@@ -126,6 +126,14 @@ summary { cursor:pointer; }
 #share-plan-items .detail { overflow-wrap:anywhere; }
 
 /* 战绩与结算 */
+.meter-settings { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px 24px; }
+.meter-settings .matches-tools { justify-content:flex-start; gap:12px; }
+.meter-settings .matches-tools h2 { margin-inline-end:0; }
+.meter-settings .text-button { margin-top:7px; color:var(--ice); }
+.meter-settings p { color:var(--soft); font-size:14px; line-height:1.6; margin-top:6px; }
+.meter-settings .hint { color:var(--muted); font-size:13px; margin-top:3px; }
+.meter-settings .ts-button { min-width:134px; }
+@media (max-width:680px) { .meter-settings { grid-template-columns:1fr; } }
 .client .match-stats { background:linear-gradient(110deg,#1c2b40,transparent 52%),var(--surface); }
 .client .match-stats>div { padding:20px 22px; }
 .client .match-outcomes svg { width:49px; }

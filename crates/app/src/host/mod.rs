@@ -21,6 +21,7 @@ mod browse;
 mod launch;
 pub(crate) mod install;
 mod matches;
+mod meter;
 mod packs;
 mod saves;
 #[cfg(test)]
@@ -79,6 +80,7 @@ pub struct Host {
     manual_steam_id: Option<String>,
     last_discovery: Option<nightferry_contract::SaveDiscovery>,
     matches: matches::MatchWatcher,
+    meter_resources: Option<PathBuf>,
     /// 状态文件；`None` 表示不落盘（演示宿主）。
     state_file: Option<PathBuf>,
     state_read_error: Option<String>,
@@ -112,6 +114,7 @@ impl Host {
             manual_steam_id: None,
             last_discovery: None,
             matches: matches::MatchWatcher::default(),
+            meter_resources: None,
             platform: Arc::from(platform),
             sample,
             packs,
@@ -358,6 +361,7 @@ impl Host {
             nexus: self.nexus_status(),
             save_account: account.as_ref().map(display_account),
             save_discovery: scan.info,
+            damage_meter: self.meter_status(),
         };
         Probe {
             environment,

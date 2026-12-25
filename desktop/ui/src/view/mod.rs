@@ -158,6 +158,7 @@ pub fn App() -> impl IntoView {
                         }
                     }
                     Ok(AppEvent::Settlement { steam_id, match_id }) => settlement.set(Some((steam_id, match_id))),
+                    Ok(AppEvent::MatchesChanged { steam_id }) => settlement.set(Some((steam_id, None))),
                     Ok(AppEvent::MatchImportFailed { steam_id, message: reason })
                         if snapshot.with_untracked(|s| s.as_ref().and_then(|s| s.environment.save_account.as_ref()).is_some_and(|a| a.steam_id == steam_id)) =>
                     {
@@ -172,8 +173,10 @@ pub fn App() -> impl IntoView {
 
     // 账号变化时，整合包即使没换也要刷新绑定和可启动状态。
     let account = Memo::new(move |_| account_id(snapshot));
+    let meter = Memo::new(move |_| snapshot.with(|s| s.as_ref().map(|s| s.environment.damage_meter.enabled)));
     Effect::new(move |_| {
         account.track();
+        meter.track();
         detail.set(None);
         if let Some(pack_id) = selected.get() {
             load_detail(pack_id);
@@ -298,7 +301,7 @@ pub fn App() -> impl IntoView {
                     {move || nexus_authorized().then(|| view! { <Browse /> })}
                 </section>
                 <section class="view" data-single id="view-matches" data-view="matches" aria-label="战绩" hidden=move || page.get() != "matches">
-                    <Matches snapshot=snapshot page=page message=message settlement=settlement history=history />
+                    <Matches snapshot=snapshot selected=selected page=page message=message settlement=settlement history=history />
                 </section>
                 <section class="view" data-single id="view-logs" data-view="logs" aria-label="记录" hidden=move || page.get() != "logs">
                     <Logs snapshot=snapshot />

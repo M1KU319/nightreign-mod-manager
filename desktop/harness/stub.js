@@ -6,6 +6,7 @@
 //   window.__nightferryListener  界面注册的监听器
 //   window.__nightferryEmit(payload)   假装宿主发了一个事件
 //   window.__nightferrySetRunning(bool) 假装游戏开始或停止运行
+//   window.__nightferryMeterResult(example) 模拟宿主收到并保存一局统计
 (function () {
   const data = window.__nightferryData;
   const calls = [];
@@ -15,6 +16,9 @@
     throw { code, message, hint: null };
   };
   const snapshot = clone(data.snapshot);
+  snapshot.environment.damageMeter = {
+    available: true, enabled: false, providedPacks: [], disabledPacks: [],
+  };
   const details = clone(data.details);
   let pendingPlan = null;
   let pendingPackId = null;
@@ -109,6 +113,17 @@
   // 演示夹具只有一个 Steam 账号。战绩保留在本次演示页面的内存中。
   const matches = [];
   let nextMatch = 1;
+  // 演示只模拟宿主完成入账后的通知，不调用手动录入命令。
+  window.__nightferryMeterResult = ({ steamId, matchId, finishedUnixMs, result }) => {
+    if (!snapshot.environment.damageMeter.enabled || steamId !== snapshot.environment.saveAccount?.steamId) {
+      return false;
+    }
+    const id = 'meter-' + matchId;
+    if (matches.some(record => record.matchId === id)) return false;
+    matches.unshift({ matchId: id, source: 'damageMeter', finishedUnixMs, result: clone(result) });
+    window.__nightferryEmit({ type: 'settlement', steamId, matchId: id });
+    return true;
+  };
   const matchMetric = (players, field) => {
     const sum = players.reduce((n, p) => n + (p[field] ?? 0), 0);
     const team = players.every(p => p[field] != null) ? sum : null;
@@ -155,6 +170,14 @@
       return clone(snapshot);
     },
     match_history: ({ request }) => matchHistory(request.steamId),
+    set_damage_meter: ({ request }) => {
+      if (request.steamId !== snapshot.environment.saveAccount?.steamId) {
+        fail('save-account-changed', '请重新扫描存档');
+      }
+      if (typeof request.enabled !== 'boolean') fail('meter-invalid', '请指定是否开启自动统计');
+      snapshot.environment.damageMeter.enabled = request.enabled;
+      return clone(snapshot);
+    },
     save_match: ({ request }) => {
       matchHistory(request.steamId);
       const old = matches.find(r => r.matchId === request.matchId);

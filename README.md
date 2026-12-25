@@ -4,16 +4,19 @@ NIGHTFERRY 是《艾尔登法环 黑夜君临》的 Windows 模组管理器。�
 
 ## 下载 Windows 版
 
-**第一次用，直接下 [v0.2.0 的 EXE 安装包](https://github.com/M1KU319/nightreign-mod-manager/releases/download/v0.2.0/Nightferry-0.2.0-windows-x64-setup.exe)。** 双击安装即可。习惯用 MSI 的话，同一行选 MSI 就行。GitHub 上的 `Source code` 是源码，里面没有安装程序。
+**[下载 v0.3.0 Windows x64 安装包（EXE）](https://github.com/M1KU319/nightreign-mod-manager/releases/download/v0.3.0/Nightferry-0.3.0-windows-x64-setup.exe)**。双击安装后，在「战绩」点一次「开启内置统计」，每局结束就能看到输出和承伤。[查看开启方法](#打完一局怎么看伤害)
+
+EXE 和 MSI 选一个就够了。GitHub 上的 `Source code` 是源码，里面没有安装程序。
 
 | 版本和发布说明 | 适合谁 | EXE | MSI |
 | --- | --- | --- | --- |
-| [v0.2.0 新版界面](https://github.com/M1KU319/nightreign-mod-manager/releases/tag/v0.2.0) | 想在首页换包、分享模组、查看最近一局 | [下载 EXE](https://github.com/M1KU319/nightreign-mod-manager/releases/download/v0.2.0/Nightferry-0.2.0-windows-x64-setup.exe) | [下载 MSI](https://github.com/M1KU319/nightreign-mod-manager/releases/download/v0.2.0/Nightferry-0.2.0-windows-x64.msi) |
+| [v0.3.0 自动结算](https://github.com/M1KU319/nightreign-mod-manager/releases/tag/v0.3.0) | 想自动记录输出和承伤，打完一局直接看结算 | [下载 EXE](https://github.com/M1KU319/nightreign-mod-manager/releases/download/v0.3.0/Nightferry-0.3.0-windows-x64-setup.exe) | [下载 MSI](https://github.com/M1KU319/nightreign-mod-manager/releases/download/v0.3.0/Nightferry-0.3.0-windows-x64.msi) |
+| [v0.2.0 首页改版](https://github.com/M1KU319/nightreign-mod-manager/releases/tag/v0.2.0) | 想在首页换包、分享模组、查看最近一局 | [下载 EXE](https://github.com/M1KU319/nightreign-mod-manager/releases/download/v0.2.0/Nightferry-0.2.0-windows-x64-setup.exe) | [下载 MSI](https://github.com/M1KU319/nightreign-mod-manager/releases/download/v0.2.0/Nightferry-0.2.0-windows-x64.msi) |
 | [v0.1.0 经典界面](https://github.com/M1KU319/nightreign-mod-manager/releases/tag/v0.1.0) | 想继续用原来的侧栏和「出发」页 | [下载 EXE](https://github.com/M1KU319/nightreign-mod-manager/releases/download/v0.1.0/Nightferry-0.1.0-windows-x64-setup.exe) | [下载 MSI](https://github.com/M1KU319/nightreign-mod-manager/releases/download/v0.1.0/Nightferry-0.1.0-windows-x64.msi) |
 
-两个版本都面向 Windows x64，共用安装标识和本地数据目录。**选一版安装，换版前先备份。** 经典版导入模组后可能不会保存新清单，请保留原始 `pack.toml`。
+三个版本共用安装标识和本地数据目录。**换版前请备份存档和 `%LOCALAPPDATA%\Nightferry\`。** 旧版无法读取含自动统计记录的新版战绩文件。经典版导入模组后可能不会保存新清单，请保留原始 `pack.toml`。
 
-> 这是非官方开发预览版，安装包未签名。真实游戏里的存档切换、云同步和联机模组兼容性仍需实测。请先用测试账号和存档副本试用。安装包不含游戏、me3 或第三方模组。
+> 这是非官方开发预览版，安装包未签名。真实游戏里的存档切换、云同步和联机模组兼容性仍需实测。请先用测试账号和存档副本试用。v0.3.0 附带可选的 DamageMeter。游戏和 me3 需要自行安装。
 
 <details>
 <summary>看 10 秒动效预览（界面原型，使用示例数据）</summary>
@@ -49,13 +52,13 @@ NIGHTFERRY 是《艾尔登法环 黑夜君临》的 Windows 模组管理器。�
 | 缺少 SHA-256，或原文件校验失败 | 核对下载的文件版本，别先解压。清单缺值时，请分享方补全后重新生成分享码。 |
 | 本地已有相同 ID 的不同清单 | 管理器会保留本地设置。请分享方换一个 ID 再生成分享码。 |
 
-目前还不能在客户端新建整合包或导入导出整包 ZIP。Nexus Mods 的 API key 仅用于浏览榜单，无法开启自动下载。只安装来自可信来源的模组，尤其是 DLL。
+除首次开启统计时生成的「独立出征」外，目前还不能在客户端自建整合包或导入导出整包 ZIP。Nexus Mods 的 API key 仅用于浏览榜单，无法开启自动下载。只安装来自可信来源的模组，尤其是 DLL。
 
 ## 打完一局怎么看伤害
 
-打开「战绩」点「记录一局」。第一行是自己，后面填队友。没记下承伤就留空，填 `0` 表示确实没受伤。保存后点一个队员，两张环形图会一起切到他的输出和承伤占比。首页可以重看最近一局，历史战绩按 Steam 账号分开保存。
+使用 v0.3.0 时，在「战绩」点一次 **「开启内置统计」**。没有整合包时，管理器会新建「独立出征」。到「存档」给它绑定副本，再从首页启动游戏。打完一局，管理器会自动保存战绩，弹出自己和队友的输出与承伤。接着打下一局就行，不用退出游戏，请保持管理器运行。
 
-**想让结算自动弹出，需要有工具把每局数据写到本机收件目录。** 只启动游戏不会自动采集伤害，管理器也不会从旧存档里还原战绩。可以用[三人对局示例](docs/settlements.md)试一次，检查弹窗和统计结果。
+内置统计默认关闭，按 Steam 账号保存设置。模组联机时，[DamageMeter](https://github.com/aa903061825/NightreignModSource/tree/d191fb9f131056ea28b892f8f62c20821ed12426/native/DamageMeter) 会在队内同步战斗数据、装备和路线。队友也要启用兼容版本，没收到的数据会显示「未记录」。[查看统计口径和弹窗排查方法](docs/settlements.md)
 
 ## 开发与文档
 

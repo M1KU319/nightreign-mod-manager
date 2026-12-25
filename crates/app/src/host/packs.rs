@@ -125,7 +125,7 @@ impl Host {
             && dir.join(nightferry_domain::VANILLA_SAVE).is_file());
         (!exists).then_some(SaveProblem::MissingFile)
     }
-    /// 摘要里的就绪程度和 issue 直接来自 `verify_pack`，这里不做第二套判断。
+    /// 先核对清单，再检查仅在本机启动时附加的内置统计模组。
     pub(super) fn summarize(&self, pack: &PackState, probe: &Probe) -> (PackSummary, Vec<DomainIssue>) {
         let bound_save = probe.save_dir.as_ref().and_then(|_| self.bound_save(pack.manifest.pack.id.as_str()));
         let ids = self.library.ids();
@@ -139,7 +139,19 @@ impl Host {
             save_problem: self.save_problem(probe, bound_save.as_ref()),
             game_running: self.game_running(probe),
         };
-        let (readiness, issues) = verify_installed(&pack.manifest, &input, self.library.as_ref(), self.packs_dir.as_deref());
+        let (mut readiness, mut issues) = verify_installed(&pack.manifest, &input, self.library.as_ref(), self.packs_dir.as_deref());
+        if self.use_builtin_meter(pack) {
+            issues.retain(|issue| issue.code != "no-mods");
+            if self.meter_resources.is_none() {
+                readiness = nightferry_domain::Readiness::Blocked;
+                issues.push(DomainIssue {
+                    code: "meter-missing", severity: Severity::Blocker, subject: None,
+                    message: "内置统计模组不完整，请修复安装或在战绩页关闭内置统计。".into(), hint: None,
+                });
+            } else if readiness == nightferry_domain::Readiness::Attention && issues.iter().all(|issue| issue.severity == Severity::Note) {
+                readiness = nightferry_domain::Readiness::Ready;
+            }
+        }
         let summary = PackSummary {
             id: pack.manifest.pack.id.as_str().to_owned(),
             name: pack.manifest.pack.name.clone(),

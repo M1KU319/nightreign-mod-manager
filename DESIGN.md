@@ -36,7 +36,7 @@ cargo run --locked --manifest-path desktop/Cargo.toml -p nightferry-shell
 | 启动与记录 | `launch.rs`、`mod.rs` | `launch.rs` | `launch.rs`、`logs.rs` |
 | 分享与安装 | `install.rs` | `install.rs` | `share.rs` |
 | Nexus Mods 榜单 | `browse.rs` | `browse.rs` | `browse.rs` |
-| 战绩与结算 | `matches.rs` | `matches.rs` | `matches/`，首页摘要在 `recent.rs` |
+| 战绩与结算 | `meter.rs`、`matches.rs` 和 `matches/` | `matches.rs` | `matches/`，首页摘要在 `recent.rs` |
 
 - [contract](crates/contract/src/lib.rs) 定义请求、响应和事件。序列化字段使用 camelCase。新增命令后要在 [main.rs](desktop/shell/src/main.rs) 的 `generate_handler!` 里注册。
 - [domain](crates/domain/src) 处理清单、分享码、安装计划、存档命名、me3 配置和伤害占比。[platform](crates/platform/src) 负责 Steam 路径、进程、存档目录、协议和 me3。测试用 `FixturePlatform` 模拟这些操作。
@@ -53,7 +53,7 @@ Windows 管理器数据目录是 `%LOCALAPPDATA%\Nightferry\`。游戏原版存�
 | `packs/<id>/profile.me3` | 启动时生成，手动修改会在下次生成时丢失。 |
 | `library/sha256/` | [DiskLibrary](crates/app/src/library.rs) 按文件摘要存放对象。`payload` 保留下载内容，`mod/` 放加载文件。ZIP 解压保留顶层目录。 |
 | `state.json`、`backups/` | 管理器状态、存档绑定、备注和备份。还原时要核对所属账号。 |
-| `matches/<SteamID64>/` | `history.json` 保存历史，`inbox/` 接收[本地结算文件](docs/settlements.md)。 |
+| `matches/<SteamID64>/` | `history.json` 保存历史，`meter/Records/` 保存内置模组的原始记录，`inbox/` 接收[其他工具的结算文件](docs/settlements.md)。 |
 | `nexus/api-key`、`cache/nexus/` | 可选的本机密钥文件和榜单缓存。排查问题时不要上传密钥或带凭据的完整下载链接。 |
 
 [Library](crates/app/src/library.rs) 对宿主提供统一接口。`ids` 和 `contains` 用于查库存，`put` 接收文件，`path` 返回实际加载目录。演示宿主使用 `MemoryLibrary`，无需真实模组。
@@ -85,6 +85,26 @@ npm test --prefix desktop/harness
 [smoke.mjs](desktop/harness/smoke.mjs) 使用编译后的 WASM 和测试数据，在 1280×800 与 960×600 两种窗口尺寸下检查页面布局，并走一遍切换整合包、分享、解析安装计划和打开结算的流程。截图在 `target/ui-checks/`。浏览器检查不启动游戏，无法验证真实 Steam 云同步和 me3 重定向。
 
 只想看动效可以直接打开[独立原型](design/preview/README.md)。客户端复用了它的样式和图片，演示脚本不会进入安装包。
+
+## 构建带自动统计的 Windows 客户端
+
+普通的 `cargo run` 不会自动下载模组。打包流程从[固定版本的 DamageMeter 源码](https://github.com/aa903061825/NightreignModSource/tree/d191fb9f131056ea28b892f8f62c20821ed12426/native/DamageMeter) 编译 DLL，把配置、字体、图集和授权文件放进安装包。客户端只在玩家开启统计后才把内置 DLL 加入 me3 离线配置。
+
+本地复现时，先按上文编译 WASM。准备好 Visual Studio 的 C++ 桌面开发工具、Windows SDK、Python、PowerShell 7 和 Tauri CLI 2。从仓库根目录用 Git Bash 运行以下命令。脚本要求上游源码没有本地改动，构建目录和 `desktop/shell/meter/` 尚未生成。
+
+```sh
+git clone --filter=blob:none --no-checkout https://github.com/aa903061825/NightreignModSource.git .scratch/meter-source
+git -C .scratch/meter-source sparse-checkout set native/DamageMeter native/common
+git -C .scratch/meter-source checkout --detach d191fb9f131056ea28b892f8f62c20821ed12426
+python -m pip install --only-binary=:all: 'Pillow>=10.1'
+pwsh -File desktop/build-meter.ps1
+cd desktop/shell
+cargo tauri build --config '{"bundle":{"active":true,"targets":["nsis","msi"],"icon":["icons/icon.ico","icons/icon.png"],"resources":["meter/"]}}'
+```
+
+检查安装目录下的 `meter/`。首次开启后，从首页启动游戏，确认 `profile.me3` 里只出现一次 `NightreignDamageMeter.dll`。在同一次启动中连打两局，分别核对原始记录、弹窗与历史。用[三人样本](desktop/harness/run-example.json) 可以单独验证解析，运行 `cargo test --locked -p nightferry-app meter`。样本中本人的输出排第二，按 Steam 账号匹配后应排在面板第一行。
+
+更换版本前请备份 `matches/`。v0.2.0 和更早的客户端无法读取含有新统计来源或删除记录的历史文件。
 
 ## Windows 打包和发布
 

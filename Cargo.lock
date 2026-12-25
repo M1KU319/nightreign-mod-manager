@@ -727,7 +727,7 @@ dependencies = [
 
 [[package]]
 name = "nightferry-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "flate2",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "nightferry-contract"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -753,7 +753,7 @@ dependencies = [
 
 [[package]]
 name = "nightferry-domain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64",
  "flate2",
@@ -766,7 +766,7 @@ dependencies = [
 
 [[package]]
 name = "nightferry-nexus"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "reqwest",
@@ -779,7 +779,7 @@ dependencies = [
 
 [[package]]
 name = "nightferry-platform"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nightferry-domain",
  "sysinfo",

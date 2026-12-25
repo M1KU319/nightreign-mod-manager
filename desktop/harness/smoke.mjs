@@ -57,13 +57,24 @@ try {
   await page.click('#choose-pack');
   await page.locator('dialog[open] input[value="solo-prep"]').check();
   await page.waitForSelector('#launch-game:enabled');
-  await page.evaluate(async ({steamId, result, finishedUnixMs}) => {
-    const saved = await window.__TAURI__.core.invoke('save_match', {
-      request: {steamId, result, finishedUnixMs},
-    });
-    window.__nightferryEmit({ type: 'settlement', steamId, matchId: saved.savedId });
-  }, example);
+  await page.click('#nav a[href="#matches"]');
+  await page.waitForSelector('#view-matches #meter-toggle:enabled');
+  assert.match(await page.locator('#view-matches').innerText(), /自动统计/);
+  const sendMeterResult = () => page.evaluate(run => window.__nightferryMeterResult(run), example);
+  assert.equal(await sendMeterResult(), false, 'meter must start disabled');
+  await page.click('#meter-toggle');
+  await page.waitForFunction(() => window.__nightferryCalls.some(c => c.command === 'set_damage_meter'));
+  const toggles = await page.evaluate(() => window.__nightferryCalls.filter(c => c.command === 'set_damage_meter'));
+  assert.deepEqual(toggles, [{
+    command: 'set_damage_meter', args: { request: { steamId: example.steamId, enabled: true } },
+  }]);
+  await page.click('#nav a[href="#launch"]');
+  await page.waitForSelector('#view-launch');
+  assert.equal(await sendMeterResult(), true);
   await page.waitForSelector('#match-report');
+  assert.match(await page.locator('#match-report').innerText(), /自动统计/);
+  assert.equal(await page.evaluate(() => window.__nightferryCalls.some(c => c.command === 'save_match')), false);
+  assert.equal(await sendMeterResult(), false, 'duplicate result must not be recorded twice');
   assert.equal(await page.locator('.damage-pie').count(), 2);
   await checkLayout('settlement');
   await page.click('#match-close');

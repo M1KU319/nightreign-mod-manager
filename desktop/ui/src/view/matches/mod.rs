@@ -1,5 +1,6 @@
 //! 本地战绩页。切换 Steam 账号时关闭旧面板，异步返回的数据也要核对账号。
 mod charts;
+mod meter;
 mod recent;
 pub(super) use recent::Recent;
 mod form;
@@ -88,6 +89,7 @@ fn date_label(ms: i64) -> String {
 #[component]
 pub(super) fn Matches(
     snapshot: RwSignal<Option<Snapshot>>,
+    selected: RwSignal<Option<String>>,
     page: RwSignal<&'static str>,
     message: RwSignal<Option<String>>,
     settlement: super::Settlement,
@@ -102,6 +104,8 @@ pub(super) fn Matches(
     let filter = RwSignal::new(String::new());
     let limit = RwSignal::new(20usize);
     let generation = RwSignal::new(0u64);
+    // 统计模组可能在结算后立即补写队员数据。刷新时保留尚未显示的结算编号。
+    let pending = RwSignal::new(None::<String>);
     let close = Callback::new(move |()| {
         panel.set(None);
         if let Some(dialog) = dialog.get()
@@ -125,6 +129,9 @@ pub(super) fn Matches(
             return;
         };
         let token = generation.get_untracked() + 1;
+        if show.is_some() {
+            pending.set(show);
+        }
         generation.set(token);
         error.set(None);
         spawn_local(async move {
@@ -139,9 +146,10 @@ pub(super) fn Matches(
             }
             match result {
                 Ok(value) => {
-                    if let Some(id) = show
+                    if let Some(id) = pending.get_untracked()
                         && let Some(report) = value.matches.iter().find(|r| r.record.match_id == id)
                     {
+                        pending.set(None);
                         // 新结算不能覆盖未提交的录入表或删除确认。
                         if panel.with_untracked(|p| {
                             matches!(p, Some(Panel::Edit(_) | Panel::Delete(_)))
@@ -152,6 +160,11 @@ pub(super) fn Matches(
                             page.set("matches");
                             open.run(Panel::View(report.clone()));
                         }
+                    } else if let Some(Panel::View(old)) = panel.get_untracked()
+                        && let Some(updated) = value.matches.iter().find(|r| r.record.match_id == old.record.match_id)
+                        && updated != &old
+                    {
+                        panel.set(Some(Panel::View(updated.clone())));
                     }
                     history.set(Some(value));
                 }
@@ -163,6 +176,7 @@ pub(super) fn Matches(
     Effect::new(move |_| {
         let _ = account.get();
         close.run(());
+        pending.set(None);
         history.set(None);
         busy.set(false);
         error.set(None);
@@ -179,14 +193,7 @@ pub(super) fn Matches(
         if account.get_untracked().as_ref() != Some(&id) {
             return;
         }
-        match incoming {
-            Some(id) => load(Some(id)),
-            None if panel.with_untracked(Option::is_none) => {
-                page.set("matches");
-                open.run(Panel::Edit(None));
-            }
-            None => {}
-        }
+        load(incoming);
     });
 
     let saved = Callback::new(move |value: MatchHistory| {
@@ -244,10 +251,11 @@ pub(super) fn Matches(
             <div class="tools">
                 <button class="ts-button quiet" id="matches-refresh" disabled=move || account.get().is_none()
                     on:click=move |_| load(None)>"刷新"</button>
-                <button class="ts-button" id="matches-add" disabled=move || history.with(Option::is_none)
-                    on:click=move |_| open.run(Panel::Edit(None))>"记录一局"</button>
+                <button class="ts-button quiet" id="matches-add" disabled=move || history.with(Option::is_none)
+                    on:click=move |_| open.run(Panel::Edit(None))>"手动补录"</button>
             </div>
         </div>
+        <meter::Meter snapshot=snapshot selected=selected page=page message=message />
         {move || error.get().map(|text| view! { <p class="notice" data-tone="bad" role="alert">{text}</p> })}
         {move || history.with(|value| value.as_ref().map(|h| view! {
             <Overview stats=h.stats.clone() />
@@ -279,7 +287,7 @@ pub(super) fn Matches(
                                 p.nightfarer.as_ref().is_some_and(|n| n.to_lowercase().contains(&keyword))))
                     }).take(count + 1).collect();
                     let more = rows.len() > count;
-                    let empty = if h.matches.is_empty() { "还没有战绩。点击「记录一局」补录，或接收本地结算文件。" }
+                    let empty = if h.matches.is_empty() { "还没有战绩。开启自动统计后，首局结算会出现在这里。" }
                         else { "没有符合当前筛选条件的战绩。" };
                     view! {
                         {rows.is_empty().then(|| view! { <p class="hint">{empty}</p> })}
@@ -316,11 +324,10 @@ pub(super) fn Matches(
         </section>
         {move || history.with(|value| value.as_ref().map(|h| view! {
             <details class="panel match-help">
-                <summary>"如何自动接收本地结算？"</summary>
-                <p>"支持本地结算文件的工具可在每局结束时写入下方目录。管理器会打开结算面板，重复编号只记一次。"</p>
+                <summary>"接入其他结算工具"</summary>
+                <p>"仅供支持 NIGHTFERRY 结算格式的工具使用。使用 DamageMeter 时无需操作。"</p>
                 <code class="mono" id="matches-inbox">{h.inbox_dir.clone()}</code>
                 <CopyPath path=h.inbox_dir.clone() />
-                <p>"没有兼容的数据源时，请点「记录一局」。未采集到的输出和承伤可分别留空。"</p>
             </details>
         }))}
         <dialog class="settlement" id="match-dialog" aria-labelledby="match-title" node_ref=dialog

@@ -2427,7 +2427,7 @@ checksum = "60993920e071b0c9b66f14e2b32740a4e27ffc82854dcd72035887f336a09a28"
 
 [[package]]
 name = "nightferry-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "nightferry-contract",
@@ -2444,14 +2444,14 @@ dependencies = [
 
 [[package]]
 name = "nightferry-contract"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "nightferry-domain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -2464,7 +2464,7 @@ dependencies = [
 
 [[package]]
 name = "nightferry-nexus"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "reqwest",
@@ -2476,7 +2476,7 @@ dependencies = [
 
 [[package]]
 name = "nightferry-platform"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nightferry-domain",
  "sysinfo",
@@ -2487,7 +2487,7 @@ dependencies = [
 
 [[package]]
 name = "nightferry-shell"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nightferry-app",
  "nightferry-contract",
@@ -2501,7 +2501,7 @@ dependencies = [
 
 [[package]]
 name = "nightferry-ui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "console_error_panic_hook",
  "js-sys",

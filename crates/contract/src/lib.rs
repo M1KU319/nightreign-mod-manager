@@ -41,6 +41,8 @@ pub struct Environment {
     pub save_account: Option<SaveAccount>,
     #[serde(default)]
     pub save_discovery: SaveDiscovery,
+    #[serde(default)]
+    pub damage_meter: DamageMeterStatus,
 }
 
 /// 扫描到的存档位置。SteamID64 必须以字符串穿过 JavaScript，避免精度丢失。
@@ -344,8 +346,10 @@ pub enum AppEvent {
         message: Option<String>,
     },
     LaunchChanged { record: LaunchRecord },
-    /// 有战绩时打开结算详情。没有战绩时仅提示补录，不根据进程退出猜测输赢。
+    /// 自动结算只发送已有的战绩 ID，退出游戏本身不触发结算。
     Settlement { steam_id: String, match_id: Option<String> },
+    /// 补入历史、更新同局数据时只刷新列表，不打断当前操作。
+    MatchesChanged { steam_id: String },
     MatchImportFailed { steam_id: String, message: String },
     /// 浏览器把 `nxm://` 链接交给了本程序。
     NxmReceived { link: String },
