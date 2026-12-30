@@ -50,10 +50,14 @@ pub async fn invoke<R: DeserializeOwned>(command: &str, args: JsValue) -> Result
 /// 走 Tauri 的 dialog 插件：`window.__TAURI__.dialog.open({ multiple: true })`，
 /// 它返回 `string[] | string | null`。
 pub async fn pick_files() -> Result<Vec<String>, String> {
+    pick_paths(false).await
+}
+
+pub async fn pick_paths(folder: bool) -> Result<Vec<String>, String> {
     let options = object(&[
         ("multiple", JsValue::from_bool(true)),
-        ("directory", JsValue::from_bool(false)),
-        ("title", JsValue::from_str("选择下载好的 Mod 文件")),
+        ("directory", JsValue::from_bool(folder)),
+        ("title", JsValue::from_str(if folder { "选择模组或整合包文件夹" } else { "选择模组文件，可多选" })),
     ]);
     let value = tauri_dialog_open(options)
         .await

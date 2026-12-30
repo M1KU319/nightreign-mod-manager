@@ -34,6 +34,11 @@ fn mod_state_text(row: &ModRow) -> &'static str {
 }
 
 fn mod_detail(row: &ModRow) -> String {
+    if row.origin == "本地导入" {
+        let kind = row.entry.as_deref().unwrap_or("游戏资源");
+        let state = if row.state == ModState::Missing { " · 文件缺失" } else { "" };
+        return format!("本地导入 · {kind}{state}");
+    }
     let mut parts = vec![
         row.origin.clone(),
         match row.kind {
@@ -114,19 +119,20 @@ pub(super) fn Launch(
                 <div class="actions launch-tools">
                     <button id="launch-game" class="launch" disabled=move || !matches!(state(), Some(Readiness::Ready | Readiness::Attention))
                         on:click=move |_| on_launch.run(())>{icon("play", 22)}"启动游戏"</button>
+                    <button class="hero-link import-primary" id="launch-import" on:click=move |_| exchange.run("local")>{icon("folder",18)}"导入本地模组"</button>
+                    <button class="hero-link" id="launch-install" on:click=move |_| exchange.run("receive")>{icon("install",18)}"分享码安装"</button>
                     <button class="hero-link" id="launch-share" on:click=move |_| exchange.run("send")>{icon("share",18)}"分享模组"</button>
-                    <button class="hero-link" id="launch-install" on:click=move |_| exchange.run("receive")>{icon("install",18)}"安装模组"</button>
                 </div>
             </div>
             <div class="config">
                 <button class="picker" id="choose-pack" on:click=move |_| {
-                    if !has_packs() { exchange.run("receive"); }
+                    if !has_packs() { exchange.run("local"); }
                     else if let Some(dialog) = picker.get() { let _ = dialog.show_modal(); }
                 }>
                     {icon("layers",25)}
                     <span><small>"当前整合包"</small>
                         <b class="title">{move || summary.with(|s| s.as_ref().map(|s| s.name.clone()))
-                            .unwrap_or_else(|| if has_packs() { "读取中…".into() } else { "安装整合包".into() })}{icon("down",16)}</b>
+                            .unwrap_or_else(|| if has_packs() { "读取中…".into() } else { "导入整合包".into() })}{icon("down",16)}</b>
                     </span>
                 </button>
                 <button class="picker" id="choose-save" on:click=move |_| page.set("saves")>
@@ -190,6 +196,7 @@ pub(super) fn Launch(
                     }}
                 </For>
             </div>
+            <button class="btn outline" on:click=move |_| {close(); exchange.run("new");}>{icon("plus",16)}"新建整合包"</button>
         </dialog>
         <dialog class="picker-dialog" aria-labelledby="checks-heading" node_ref=checks>
             <header><h2 id="checks-heading">"启动检查"</h2>
@@ -228,13 +235,17 @@ pub(super) fn Mods(
             <div><h1>"模组"</h1><p>"从上到下依次加载。切换开关或顺序后会自动保存。"</p></div>
             <div class="actions">
                 <button class="btn outline" on:click=move |_| exchange.run("send")>{icon("share",18)}"分享模组"</button>
-                <button class="btn primary" on:click=move |_| exchange.run("receive")>{icon("install",18)}"安装模组"</button>
+                <button class="btn outline" on:click=move |_| exchange.run("receive")>{icon("install",18)}"分享码安装"</button>
+                <button class="btn primary" id="mods-import" on:click=move |_| exchange.run("local")>{icon("folder",18)}"导入本地模组"</button>
             </div>
         </div>
         <section class="panel wide-panel">
             <header>
                 <h2>{move || detail.with(|d| d.as_ref().map(|d| d.summary.name.clone())).unwrap_or_else(|| "当前整合包".into())}</h2>
-                <button class="text-button" on:click=move |_| page.set("launch")>"返回首页"{icon("right",15)}</button>
+                <div class="actions">
+                    <button class="text-button" id="mods-update" hidden=move || detail.get().is_none() on:click=move |_| exchange.run("update")>{icon("exchange",16)}"更新整合包"</button>
+                    <button class="text-button" on:click=move |_| page.set("launch")>"返回首页"{icon("right",15)}</button>
+                </div>
             </header>
             <ModList detail=detail on_toggle=on_toggle on_move=on_move exchange=exchange />
         </section>
@@ -254,7 +265,7 @@ fn ModList(
         {move || (count() == 0).then(|| view! {
             <div class="empty-state">
                 {icon("cube",32)}<p>"还没有模组"</p>
-                <button class="btn outline" on:click=move |_| exchange.run("receive")>{icon("install",17)}"安装模组"</button>
+                <button class="btn outline" on:click=move |_| exchange.run("local")>{icon("folder",17)}"导入文件或文件夹"</button>
             </div>
         })}
         <ul class="plan" class:mod-list=full>
@@ -275,11 +286,17 @@ fn ModList(
                     };
                     let info = mod_detail(&row);
                     let name = row.name.clone();
+                    let conflict_name = row.name.clone();
                     view! {
                         <li class="mod-row" class:disabled-mod=move || !enabled()>
                             {full.then(|| view! { <span class="order">{format!("{:02}",index+1)}</span> })}
                             <span class=format!("mod-icon {color}")>{icon(glyph,26)}</span>
-                            <span class="mod-label"><b class="mod-name">{row.name.clone()}</b><small title=info>{mod_detail(&row)}</small></span>
+                            <span class="mod-label">
+                                <b class="mod-name">{row.name.clone()}</b><small title=info>{mod_detail(&row)}</small>
+                                {move || detail.with(|d| d.as_ref()?.summary.issues.iter()
+                                    .find(|i| i.code == "mod-overlap" && i.subject.as_ref() == Some(&conflict_name))
+                                    .map(|i| view!{ <small class="mod-conflict">{i.message.clone()}</small> }))}
+                            </span>
                             {on_move.map(|change| view! {
                                 <div class="row-controls">
                                     <button class="icon-button" aria-label=format!("上移 {}",row.name)
@@ -304,7 +321,12 @@ fn ModList(
 #[component]
 pub(super) fn Facts(environment: Environment) -> impl IntoView {
     let game = environment.game.version.unwrap_or_else(|| "读不到".to_owned());
-    let me3 = environment.me3.version.unwrap_or_else(|| "读不到".to_owned());
+    let me3 = match (environment.me3.bundled, environment.me3.installed, environment.me3.version) {
+        (true, true, Some(version)) => format!("内置 me3 {version} · 已就绪"),
+        (true, _, _) => "内置 me3 文件缺失或损坏，请重新安装 NIGHTFERRY。".to_owned(),
+        (false, false, _) => "未找到 me3".to_owned(),
+        (false, true, version) => format!("me3 {}", version.unwrap_or_else(|| "版本未知".to_owned())),
+    };
     let account = environment
         .save_account
         .as_ref()
@@ -324,8 +346,8 @@ pub(super) fn Facts(environment: Environment) -> impl IntoView {
                     <dd>{game}</dd>
                 </div>
                 <div>
-                    <dt>"me3"</dt>
-                    <dd>{me3}</dd>
+                    <dt>"模组加载器"</dt>
+                    <dd id="loader-status">{me3}</dd>
                 </div>
                 <div>
                     <dt>"存档账号"</dt>

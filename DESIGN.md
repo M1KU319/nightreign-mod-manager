@@ -19,7 +19,11 @@ cargo run --locked --manifest-path desktop/Cargo.toml -p nightferry-shell
 
 改了界面以后，重新运行最后两条命令。构建脚本将 WASM、字体、样式和图片放到 `desktop/ui/dist/`，桌面程序从这里加载界面。升级 `wasm-bindgen` 时，界面依赖、命令行工具和 [Windows 构建流程](.github/workflows/windows.yml) 里的版本要一起改。
 
+Windows 上直接运行 `cargo run` 时，如果客户端旁边没有 `me3/`，开发构建会查找注册表和 `PATH` 中已安装的 me3。想用同一个内置版本调试，先在仓库根目录执行 `python desktop/prepare-me3.py --output desktop/target/debug/me3`。设置了 `CARGO_TARGET_DIR` 时，相应调整输出路径。
+
 **Windows 默认访问本机的 Steam 账号和游戏目录。** 请用测试账号和副本验证写入操作。其他平台通过 [sample_host](crates/app/src/sample.rs) 使用演示数据。
+
+在 Mac 上想用自己的文件试导入，构建界面后运行 `cargo run --locked --manifest-path desktop/Cargo.toml -p nightferry-shell --features import-preview`。这个模式把文件副本和清单写到系统临时目录下的 `nightferry-import-preview/data/`，游戏、Steam 账号和存档都是模拟的。系统可能清理临时目录，请保留原件。
 
 ## 一个操作从界面到磁盘要经过哪些文件
 
@@ -27,10 +31,13 @@ cargo run --locked --manifest-path desktop/Cargo.toml -p nightferry-shell
 
 用户导入文件后，宿主计算 SHA-256。匹配的文件会进入磁盘库，原文件留在原处。如果所有启用的模组都能核对，且没有安装冲突，宿主才写入新清单。文件本来就齐全时，用户点「安装整合包」也能完成这一步。启动前还要再检查存档、版本和实际入口文件。
 
+本地文件走另一条路径。[`scan_local_mods`](desktop/shell/src/commands/local.rs) 在工作线程读取已选文件，按清单、入口和资源目录生成预览。预览用临时副本，取消会清理。界面提交扫描 ID、目标包和选中的条目编号，宿主复查磁盘上的原清单和游戏进程，最后切换到新清单。导入测试可以单独运行 `cargo test --locked -p nightferry-app host::local`。
+
 下面每列的路径分别相对 `crates/app/src/host/`、`desktop/shell/src/commands/` 和 `desktop/ui/src/view/`。
 
 | 功能 | 宿主 | 桌面命令 | 界面 |
 | --- | --- | --- | --- |
+| 本地导入、更新和资源冲突 | [`local/`](crates/app/src/host/local) | `local.rs` | `local.rs`、`launch.rs` |
 | 整合包、模组开关和顺序 | `packs.rs` | `packs.rs` | `launch.rs`、`packs.rs` |
 | Steam 账号与存档 | `accounts.rs`、`saves.rs` | `saves.rs` | `saves.rs` |
 | 启动与记录 | `launch.rs`、`mod.rs` | `launch.rs` | `launch.rs`、`logs.rs` |
@@ -50,6 +57,7 @@ Windows 管理器数据目录是 `%LOCALAPPDATA%\Nightferry\`。游戏原版存�
 | 相对路径 | 内容和写入时机 |
 | --- | --- |
 | `packs/<id>/pack.toml` | 整合包清单。修改开关或顺序时写回，文件夹名须与 ID 相同。 |
+| `packs/<id>/local/<批次>/<序号>/` | 本地导入的副本。每次更新使用新目录，旧文件仍在，更新前的清单保存在新批次的 `previous.toml`。上次选中的来源路径单独保存在本机 `state.json`。 |
 | `packs/<id>/profile.me3` | 启动时生成，手动修改会在下次生成时丢失。 |
 | `library/sha256/` | [DiskLibrary](crates/app/src/library.rs) 按文件摘要存放对象。`payload` 保留下载内容，`mod/` 放加载文件。ZIP 解压保留顶层目录。 |
 | `state.json`、`backups/` | 管理器状态、存档绑定、备注和备份。还原时要核对所属账号。 |
@@ -82,11 +90,15 @@ npm ci --prefix desktop/harness --ignore-scripts --no-fund --no-audit
 npm test --prefix desktop/harness
 ```
 
-[smoke.mjs](desktop/harness/smoke.mjs) 使用编译后的 WASM 和测试数据，在 1280×800 与 960×600 两种窗口尺寸下检查页面布局，并走一遍切换整合包、分享、解析安装计划和打开结算的流程。截图在 `target/ui-checks/`。浏览器检查不启动游戏，无法验证真实 Steam 云同步和 me3 重定向。
+[smoke.mjs](desktop/harness/smoke.mjs) 使用编译后的 WASM 和测试数据，在 1280×800 与 960×600 两种窗口尺寸下检查页面布局，并检查本地导入、切换与更新整合包、分享码安装和结算弹窗。截图在 `target/ui-checks/`。浏览器检查不启动游戏，无法验证真实 Steam 云同步和 me3 重定向。
 
 只想看动效可以直接打开[独立原型](design/preview/README.md)。客户端复用了它的样式和图片，演示脚本不会进入安装包。
 
-## 构建带自动统计的 Windows 客户端
+## 构建带 me3 和自动统计的 Windows 客户端
+
+[打包配置](desktop/shell/tauri.bundle.json) 启用 `bundled-me3`。Windows 安装目录里，`me3/bin/` 包含 `me3.exe`、`me3-launcher.exe` 和 `me3_mod_host.dll`，`me3/` 保留两份授权和来源说明。安装版使用绝对路径，启动前重新核对三个文件的 SHA-256。损坏时阻止启动并提示修复，避免混用不同版本的加载器。
+
+[准备脚本](desktop/prepare-me3.py) 在构建时下载 [Windows x64 官方便携包](https://github.com/garyttierney/me3/releases/tag/v0.14.0)。脚本先核对 [锁定的版本、压缩包大小和 SHA-256](crates/platform/me3.lock.json)，再提取指定文件。已有官方 ZIP 时可传 `--archive 文件路径`。已有完整资源时可离线重用。要升级版本，先核对官方发布记录并更新锁文件，把旧的生成目录移到别处再准备新版。
 
 普通的 `cargo run` 不会自动下载模组。打包流程从[固定版本的 DamageMeter 源码](https://github.com/aa903061825/NightreignModSource/tree/d191fb9f131056ea28b892f8f62c20821ed12426/native/DamageMeter) 编译 DLL，把配置、字体、图集和授权文件放进安装包。客户端只在玩家开启统计后才把内置 DLL 加入 me3 离线配置。
 
@@ -98,9 +110,16 @@ git -C .scratch/meter-source sparse-checkout set native/DamageMeter native/commo
 git -C .scratch/meter-source checkout --detach d191fb9f131056ea28b892f8f62c20821ed12426
 python -m pip install --only-binary=:all: 'Pillow>=10.1'
 pwsh -File desktop/build-meter.ps1
+python desktop/prepare-me3.py
 cd desktop/shell
-cargo tauri build --config '{"bundle":{"active":true,"targets":["nsis","msi"],"icon":["icons/icon.ico","icons/icon.png"],"resources":["meter/"]}}'
+cargo tauri build --config tauri.bundle.json
+cd ../..
+python desktop/prepare-me3.py --verify desktop/target/release/me3
+NIGHTFERRY_TEST_ME3="$PWD/desktop/target/release/me3" cargo test --locked -p nightferry-platform --lib bundled_me3::tests::staged_me3 -- --ignored
+python desktop/verify-installers.py
 ```
+
+在 Windows 上，测试会执行 `me3 --version` 和 `me3 profile show --file`，确认加载器能读取客户端生成的配置。不会启动游戏。最后一个脚本使用 7-Zip 和 Windows Installer 分别解包 EXE、MSI，检查加载器与客户端的位置和文件内容。
 
 检查安装目录下的 `meter/`。首次开启后，从首页启动游戏，确认 `profile.me3` 里只出现一次 `NightreignDamageMeter.dll`。在同一次启动中连打两局，分别核对原始记录、弹窗与历史。用[三人样本](desktop/harness/run-example.json) 可以单独验证解析，运行 `cargo test --locked -p nightferry-app meter`。样本中本人的输出排第二，按 Steam 账号匹配后应排在面板第一行。
 

@@ -1,6 +1,4 @@
 //! 整合包页：磁盘上的整合包列表与 `pack.toml` 只读预览。
-//!
-//! 导入导出、从磁盘新建整合包留给下一轮；这一页只读。
 
 use leptos::{prelude::*, task::spawn_local};
 use nightferry_contract::{PackSummary, Readiness, Snapshot};
@@ -21,6 +19,7 @@ pub(super) fn Packs(
     snapshot: RwSignal<Option<Snapshot>>,
     selected: RwSignal<Option<String>>,
     on_select: Callback<String>,
+    exchange: Callback<&'static str>,
 ) -> impl IntoView {
     let packs = RwSignal::new(Vec::<PackSummary>::new());
     let loaded = RwSignal::new(false);
@@ -78,11 +77,14 @@ pub(super) fn Packs(
         <div class="page-head">
             <div>
                 <h2>"整合包"</h2>
-                <p>"磁盘上的整合包：清单在 packs/<id>/pack.toml，Mod 按内容寻址存在本地库。"</p>
+                <p>"选中后会记住这个整合包。每个包可以绑定不同的存档副本。"</p>
             </div>
             <div class="tools">
-                <button class="ts-button quiet" on:click=move |_| load_snapshot.run(())>
+                <button class="ts-button quiet" id="packs-refresh" on:click=move |_| load_snapshot.run(())>
                     "刷新"
+                </button>
+                <button class="btn outline" id="packs-new" on:click=move |_| exchange.run("new")>
+                    {super::navigation::icon("plus",17)}"新建整合包"
                 </button>
             </div>
         </div>
@@ -103,7 +105,7 @@ pub(super) fn Packs(
                 view! {
                     <p class="notice" data-tone="warn">
                         <b>"还没有整合包"</b>
-                        "可以在「分享与安装」粘贴分享码，或将已有清单放入数据目录的 packs/<id>/pack.toml 后重启。"
+                        "把下载好的压缩包或模组文件夹拖进窗口即可新建。好友发来的分享码请到「分享与安装」使用。"
                     </p>
                 }
             })
@@ -190,8 +192,8 @@ pub(super) fn Packs(
                 }
             })
         }}
-        <section class="panel">
-            <h2>"清单 pack.toml"</h2>
+        <details class="panel" hidden=move || packs.with(Vec::is_empty)>
+            <summary>"查看整合包清单（pack.toml）"</summary>
             <p class="hint">
                 {move || {
                     preview_id
@@ -207,6 +209,6 @@ pub(super) fn Packs(
                 aria-label="pack.toml 只读预览"
                 prop:value=move || preview.get()
             ></textarea>
-        </section>
+        </details>
     }
 }

@@ -133,6 +133,7 @@ impl Host {
             game_installed: probe.environment.game.installed,
             game_version: probe.game_version.as_deref(),
             me3_installed: probe.environment.me3.installed,
+            me3_bundled: probe.environment.me3.bundled,
             me3_version: probe.me3_version.as_deref(),
             library: &ids,
             bound_save: bound_save.as_ref(),
@@ -140,6 +141,10 @@ impl Host {
             game_running: self.game_running(probe),
         };
         let (mut readiness, mut issues) = verify_installed(&pack.manifest, &input, self.library.as_ref(), self.packs_dir.as_deref());
+        self.local_issues(pack, &mut issues);
+        if readiness == nightferry_domain::Readiness::Ready && issues.iter().any(|i| i.severity == Severity::Warning) {
+            readiness = nightferry_domain::Readiness::Attention;
+        }
         if self.use_builtin_meter(pack) {
             issues.retain(|issue| issue.code != "no-mods");
             if self.meter_resources.is_none() {
@@ -164,6 +169,7 @@ impl Host {
             readiness: map_readiness(readiness),
             issues: issues.iter().map(map_issue).collect(),
             last_launched_unix_ms: pack.last_launched_unix_ms,
+            last_import: self.local_import_label(pack.manifest.pack.id.as_str()),
         };
         (summary, issues)
     }
@@ -186,7 +192,11 @@ impl Host {
                 SourceKind::Nexus => ModSourceKind::Nexus,
                 SourceKind::Bundled => ModSourceKind::Bundled,
             },
-            origin: entry.origin_label(),
+            origin: if entry.path.as_deref().is_some_and(|path| path.starts_with("local/")) {
+                "本地导入".to_owned()
+            } else {
+                entry.origin_label()
+            },
             kind: match entry.kind {
                 DomainModKind::Native => ModKind::Native,
                 DomainModKind::Package => ModKind::Package,

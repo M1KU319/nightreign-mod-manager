@@ -2,7 +2,7 @@
 
 ## 第一次开启自动统计
 
-以下步骤适用于[v0.3.0 Windows 预览版](https://github.com/M1KU319/nightreign-mod-manager/releases/tag/v0.3.0)。v0.1.0 和 v0.2.0 没有这个开关。
+[v0.4.0 Windows 预览版](https://github.com/M1KU319/nightreign-mod-manager/releases/tag/v0.4.0) 已带上 me3 和可选的 DamageMeter。使用 v0.3.0 时需要单独安装 me3。v0.1.0 和 v0.2.0 没有自动统计开关。
 
 1. 退出游戏，在「存档」核对 Steam 账号。在「战绩」点「开启内置统计」。这个账号以后启动游戏会沿用当前设置，分享码不带这个开关。
 2. 如果还没有整合包，管理器会新建「独立出征」。到「存档」给它绑定一份副本。整合包已经包含 `NightreignDamageMeter.dll` 时，以「模组」页的开关为准，管理器不会再加载一份。

@@ -1,0 +1,13 @@
+{
+  "version": "0.14.0",
+  "revision": "7740fd7bfe1ff03828a8516902f76392d8da0478",
+  "archive_size": 7598225,
+  "archive_sha256": "9b8f07c83a6afb97c1e5d6c31cd61090eec284b35c37ec98f3d61a7bcc632b52",
+  "files": {
+    "bin/me3.exe": "47c9bbe830516748ac36218b58be0ea57821cb6c0a5c2740b3b72164fbdb3c71",
+    "bin/me3-launcher.exe": "b939b57a57b4c61a46341b89e05f84c809784374420f17f953942b80ff4be1bb",
+    "bin/me3_mod_host.dll": "c54b9401ead5fced52981ed7c0a7001d7934a99a4c45e1b84cc9b2cfa98d9041",
+    "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+    "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+  }
+}

@@ -2,6 +2,7 @@
 
 mod browse;
 mod launch;
+mod local;
 mod logs;
 mod matches;
 mod navigation;
@@ -100,6 +101,7 @@ pub fn App() -> impl IntoView {
     let page = RwSignal::new("launch");
     let history = RwSignal::new(None::<MatchHistory>);
     let intent = ShareIntent::new(None);
+    let importer = local::Importer::new();
     let message = RwSignal::new(None::<String>);
     let settlement = RwSignal::new(None::<(String, Option<String>)>);
 
@@ -158,6 +160,9 @@ pub fn App() -> impl IntoView {
                         }
                     }
                     Ok(AppEvent::Settlement { steam_id, match_id }) => settlement.set(Some((steam_id, match_id))),
+                    Ok(AppEvent::JobProgress { job_id, phase, completed, message: label, .. }) if phase == "local-scan" => {
+                        importer.progress.set(Some((job_id, format!("{label} · {}", format_bytes(completed)))));
+                    }
                     Ok(AppEvent::MatchesChanged { steam_id }) => settlement.set(Some((steam_id, None))),
                     Ok(AppEvent::MatchImportFailed { steam_id, message: reason })
                         if snapshot.with_untracked(|s| s.as_ref().and_then(|s| s.environment.save_account.as_ref()).is_some_and(|a| a.steam_id == steam_id)) =>
@@ -190,7 +195,19 @@ pub fn App() -> impl IntoView {
         }
     });
 
-    let on_select = Callback::new(move |pack_id: String| selected.set(Some(pack_id)));
+    let on_select = Callback::new(move |pack_id: String| {
+        let previous = selected.get_untracked();
+        selected.set(Some(pack_id.clone()));
+        spawn_local(async move {
+            let request = object(&[("packId", JsValue::from_str(&pack_id))]);
+            if let Err(error) = invoke::<()>("activate_pack", object(&[("request", request)])).await
+                && selected.get_untracked().as_ref() == Some(&pack_id)
+            {
+                selected.set(previous);
+                message.set(Some(error));
+            }
+        });
+    });
 
     let on_toggle = Callback::new(move |(index, enabled): (u32, bool)| {
         let Some(pack_id) = selected.get_untracked() else {
@@ -246,6 +263,10 @@ pub fn App() -> impl IntoView {
     });
 
     let exchange = Callback::new(move |action: &'static str| {
+        if matches!(action, "local" | "new" | "update") {
+            importer.show(action, vec![]);
+            return;
+        }
         intent.set(Some((action, selected.get_untracked())));
         page.set("share");
     });
@@ -285,10 +306,10 @@ pub fn App() -> impl IntoView {
                 </section>
                 <section class="view" data-single id="view-packs" data-view="packs" aria-label="模组" hidden=move || page.get() != "packs">
                     <launch::Mods detail=detail page=page exchange=exchange on_move=on_move on_toggle=on_toggle />
-                    <Packs snapshot=snapshot selected=selected on_select=on_select />
+                    <Packs snapshot=snapshot selected=selected on_select=on_select exchange=exchange />
                 </section>
                 <section class="view" data-single id="view-share" data-view="share" aria-label="分享与安装" hidden=move || page.get() != "share">
-                    <Share page=page intent=intent selected=selected />
+                    <Share page=page intent=intent selected=selected importer=importer />
                 </section>
                 <section
                     class="view"
@@ -309,6 +330,18 @@ pub fn App() -> impl IntoView {
                 </section>
             </main>
             <StatusBar snapshot=snapshot />
+            <local::LocalImport importer=importer snapshot=snapshot selected=selected exchange=exchange
+                installed=Callback::new(move |result: nightferry_contract::LocalInstallResult| {
+                    let bound = snapshot.with_untracked(|s| s.as_ref().and_then(|s| s.packs.iter()
+                        .find(|p| p.id == result.pack_id)).is_some_and(|p| p.bound_save.is_some()));
+                    let next = if bound { "已保留绑定的存档。" } else { "启动前请到「存档」绑定副本。" };
+                    message.set(Some(format!("「{}」已选中，新增 {} 个，更新 {} 个。{next}", result.name, result.added, result.updated)));
+                    detail.set(None);
+                    selected.set(Some(result.pack_id));
+                    page.set("packs");
+                    load_snapshot();
+                })
+            />
         </div>
     }
 }
@@ -323,7 +356,13 @@ fn StatusBar(snapshot: RwSignal<Option<Snapshot>>) -> impl IntoView {
                 };
                 let environment = snapshot.environment;
                 let game = environment.game.version.unwrap_or_else(|| "读不到版本".to_owned());
-                let me3 = environment.me3.version.unwrap_or_else(|| "读不到版本".to_owned());
+                let loader = if environment.me3.bundled { "内置 me3" } else { "me3" };
+                let me3 = match (environment.me3.installed, environment.me3.version) {
+                    (true, Some(version)) => version,
+                    _ if environment.me3.bundled => "需要修复".to_owned(),
+                    (true, None) => "读不到版本".to_owned(),
+                    _ => "未找到".to_owned(),
+                };
                 let running = if environment.game_running { "运行中" } else { "未运行" };
                 view! {
                     <div class="env">
@@ -332,7 +371,7 @@ fn StatusBar(snapshot: RwSignal<Option<Snapshot>>) -> impl IntoView {
                             {format!(" {game}")}
                         </span>
                         <span>
-                            <b>"me3"</b>
+                            <b>{loader}</b>
                             {format!(" {me3}")}
                         </span>
                         <span>

@@ -6,6 +6,7 @@
 pub mod browse;
 pub mod install;
 pub mod launch;
+pub mod local;
 pub mod matches;
 pub mod packs;
 pub mod saves;

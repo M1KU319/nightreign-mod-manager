@@ -10,6 +10,8 @@
 
 use serde::{Deserialize, Serialize};
 
+mod local;
+pub use local::*;
 mod matches;
 pub use matches::*;
 
@@ -69,6 +71,9 @@ pub struct GameStatus {
 #[serde(rename_all = "camelCase")]
 pub struct Me3Status {
     pub installed: bool,
+    /// 随客户端提供。即使文件损坏也需显示修复提示，而非让玩家安装另一个版本。
+    #[serde(default)]
+    pub bundled: bool,
     pub path: Option<String>,
     pub version: Option<String>,
 }
@@ -108,6 +113,9 @@ pub struct PackSummary {
     pub readiness: Readiness,
     pub issues: Vec<Issue>,
     pub last_launched_unix_ms: Option<i64>,
+    /// 只显示文件名，完整来源路径留在宿主。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_import: Option<String>,
 }
 
 /// 整合包详情：摘要加上按加载顺序排列的 Mod 行。

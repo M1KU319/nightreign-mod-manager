@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 pub(crate) struct State {
     pub active_pack_id: Option<String>,
     pub launches: Vec<LaunchRecord>,
+    /// 仅保存在本机，用于玩家主动重新扫描上次导入的来源，不写入分享码。
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub local_sources: BTreeMap<String, Vec<String>>,
     /// 账号之间可能有完全相同的文件名。
     pub accounts: BTreeMap<String, AccountState>,
     /// 旧版未记录归属的备份和多账号数据只保留，不自动还原到任何账号。

@@ -99,7 +99,7 @@ fn field_value(event: &web_sys::Event) -> String {
 }
 
 #[component]
-pub(super) fn Share(page: super::Page, intent: ShareIntent, selected: RwSignal<Option<String>>) -> impl IntoView {
+pub(super) fn Share(page: super::Page, intent: ShareIntent, selected: RwSignal<Option<String>>, importer: super::local::Importer) -> impl IntoView {
     let packs = RwSignal::new(Vec::<PackSummary>::new());
     let pack_id = RwSignal::new(String::new());
     let share = RwSignal::new(None::<ShareCode>);
@@ -201,7 +201,7 @@ pub(super) fn Share(page: super::Page, intent: ShareIntent, selected: RwSignal<O
     // 手动导入：把用户选中的文件交给宿主，按当前计划核对并入库，然后重新解析计划。
     let import_paths = move |paths: Vec<String>| {
         let Some(current) = plan.get_untracked() else {
-            message.set(Some("先解析分享码，再导入文件".to_owned()));
+            importer.show("local", paths);
             return;
         };
         if paths.is_empty() || running.get_untracked() || importing.get_untracked() {
@@ -390,8 +390,8 @@ pub(super) fn Share(page: super::Page, intent: ShareIntent, selected: RwSignal<O
                         completed,
                         total,
                         message,
-                        ..
-                    } => {
+                        phase,
+                    } if phase != "local-scan" => {
                         let current = job.get_untracked().map(|handle| handle.job_id);
                         if running.get_untracked() && current.as_deref().is_none_or(|id| id == job_id) {
                             progress.set(Some(ProgressView {
@@ -426,8 +426,13 @@ pub(super) fn Share(page: super::Page, intent: ShareIntent, selected: RwSignal<O
                     AppEvent::NxmReceived { link } => {
                         nxm_link.set(Some(link.split(['?', '#']).next().unwrap_or_default().to_owned()));
                     }
-                    // 拖进窗口的文件：按当前计划导入。
-                    AppEvent::FilesDropped { paths } if page.get_untracked() == "share" => import_paths(paths),
+                    AppEvent::FilesDropped { paths } => {
+                        // 只有正在等待补文件的分享码计划接管拖放。普通导入不依赖分享码。
+                        let waiting = page.get_untracked() == "share" && !importer.is_open()
+                            && plan.with_untracked(|p| p.as_ref().is_some_and(|p| p.blockers.is_empty()
+                                && p.items.iter().any(|i| i.action == PlanAction::ManualDownload)));
+                        if waiting { import_paths(paths); } else { importer.show("local", paths); }
+                    }
                     // key 或库变了（宿主通知）：重新取一次快照。
                     AppEvent::StateChanged { .. } => load_snapshot(),
                     _ => {}
@@ -441,8 +446,9 @@ pub(super) fn Share(page: super::Page, intent: ShareIntent, selected: RwSignal<O
         <div class="page-head">
             <div>
                 <h1>"分享与安装"</h1>
-                <p>"把整合包发给好友，或用好友发来的分享码安装模组。"</p>
+                <p>"有分享码就粘贴安装，下载好的文件可以直接导入。"</p>
             </div>
+            <button class="btn primary" id="share-local-import" on:click=move |_| importer.show("local", vec![])>{icon("folder",18)}"导入本地模组"</button>
         </div>
         {move || message.get().map(|text| view! { <p class="flash" role="status">{text}</p> })}
         <div class="share-grid exchange" data-intent=move || focus.get()>
@@ -476,6 +482,8 @@ pub(super) fn Share(page: super::Page, intent: ShareIntent, selected: RwSignal<O
                 })}
                 {move || packs.with(Vec::is_empty).then(|| view! { <p>"还没有可以分享的整合包。"</p> })}
                 <p class="hint">"分享码包含模组清单、开关和加载顺序，不含模组文件与存档。"</p>
+                {move || preview.with(|p| p.as_ref().is_some_and(|d| d.mods.iter().any(|m| m.source==nightferry_contract::ModSourceKind::Bundled)))
+                    .then(|| view! { <p class="hint amber-text">"这个包有本地文件，好友需要另行取得这些文件。"</p> })}
                 <div class="row">
                     <button class="ts-button" id="share-generate" disabled=move || pack_id.get().is_empty() on:click=generate>"生成分享码"</button>
                     <button

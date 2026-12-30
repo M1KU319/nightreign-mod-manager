@@ -3,6 +3,7 @@ target/
 /desktop/ui/dist/
 /desktop/shell/gen/
 /desktop/shell/meter/
+/desktop/shell/me3/
 node_modules/
 
 # Local tools, verification artifacts and machine-specific notes

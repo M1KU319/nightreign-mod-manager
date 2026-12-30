@@ -372,7 +372,7 @@ impl Host {
             return;
         }
         self.state.active_pack_id.get_or_insert_with(|| manifest.pack.id.as_str().to_owned());
-        self.packs.push(super::PackState { manifest, last_launched_unix_ms: None });
+        self.packs.push(super::PackState::new(manifest));
     }
 
     pub(super) fn accept_installs(&mut self) {
@@ -837,6 +837,7 @@ impl InstallWorker {
             game_installed,
             game_version: game_version.as_deref(),
             me3_installed,
+            me3_bundled: self.platform.uses_bundled_me3(),
             me3_version: me3_version.as_deref(),
             library: &ids,
             bound_save: self.bound_save.as_ref(),

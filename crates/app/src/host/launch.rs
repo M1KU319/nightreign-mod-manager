@@ -21,6 +21,7 @@ impl Host {
     pub fn launch(&mut self, request: &PackRequest) -> Result<LaunchRecord, AppError> {
         self.reap_launches();
         let probe = self.probe();
+        self.record_local_versions(&probe);
         let pack = self.pack(&request.pack_id)?;
         let (summary, issues) = self.summarize(pack, &probe);
         if summary.readiness == Readiness::Blocked {

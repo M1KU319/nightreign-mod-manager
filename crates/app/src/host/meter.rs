@@ -110,9 +110,14 @@ impl Host {
         let game_version = probe
             .game_version
             .ok_or_else(|| app_error("game-version", "请先安装游戏并让 Steam 识别游戏版本。"))?;
-        let me3_version = probe
-            .me3_version
-            .ok_or_else(|| app_error("me3-version", "首次启用统计前，请安装 me3 并确认版本。"))?;
+        let me3_version = probe.me3_version.ok_or_else(|| {
+            let message = if probe.environment.me3.bundled {
+                "内置模组加载器不完整，请重新安装 NIGHTFERRY 后再开启统计。"
+            } else {
+                "首次启用统计前，请安装 me3 并确认版本。"
+            };
+            app_error("me3-version", message)
+        })?;
         let id = "nightferry-stats";
         let manifest = PackManifest {
             pack: PackMeta {
@@ -137,13 +142,7 @@ impl Host {
             let _ = fs::remove_dir(dir);
             return Err(e);
         }
-        Ok((
-            PackState {
-                manifest,
-                last_launched_unix_ms: None,
-            },
-            dir,
-        ))
+        Ok((PackState::new(manifest), dir))
     }
 
     pub(super) fn meter_roots(&self, id: &str) -> Result<BTreeSet<PathBuf>, AppError> {

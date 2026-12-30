@@ -48,6 +48,7 @@ pub struct VerifyInput<'a> {
     pub game_installed: bool,
     pub game_version: Option<&'a str>,
     pub me3_installed: bool,
+    pub me3_bundled: bool,
     pub me3_version: Option<&'a str>,
     /// 本地库里已有的内容。
     pub library: &'a BTreeSet<BlobId>,
@@ -94,7 +95,15 @@ pub fn verify_pack(manifest: &PackManifest, input: &VerifyInput<'_>) -> (Readine
         }
     }
 
-    if !input.me3_installed {
+    if input.me3_bundled && (!input.me3_installed || input.me3_version.is_none()) {
+        issues.push(issue(
+            "me3-bundle-invalid",
+            Severity::Blocker,
+            None,
+            "内置模组加载器缺失或已损坏，请重新安装 NIGHTFERRY。".into(),
+            "使用完整安装包修复内置 me3，无需另装加载器。",
+        ));
+    } else if !input.me3_installed {
         issues.push(issue(
             "me3-missing",
             Severity::Blocker,
@@ -110,7 +119,11 @@ pub fn verify_pack(manifest: &PackManifest, input: &VerifyInput<'_>) -> (Readine
                 Severity::Blocker,
                 None,
                 format!("me3 版本是 {found}，清单要求 {}", want.me3_version),
-                "更新 me3，或让分享方按当前版本重新导出",
+                if input.me3_bundled {
+                    "请使用与内置 me3 版本匹配的整合包，或更新 NIGHTFERRY。"
+                } else {
+                    "更新 me3，或让分享方按当前版本重新导出"
+                },
             )),
             None => issues.push(issue(
                 "me3-version-unknown",
@@ -273,6 +286,7 @@ file_id = 22
             game_installed: true,
             game_version: Some("1.03.5"),
             me3_installed: true,
+            me3_bundled: false,
             me3_version: Some("0.14.0"),
             library,
             bound_save: Some(save),
@@ -356,6 +370,28 @@ file_id = 22
         input.me3_installed = false;
         let (_, issues) = verify_pack(&manifest(), &input);
         assert_eq!(codes(&issues), ["game-missing", "me3-missing"]);
+    }
+
+    #[test]
+    fn bundled_loader_requires_an_intact_matching_release() {
+        let library = full_library();
+        let save = modded_save();
+        let mut input = ready_input(&library, &save);
+        input.me3_bundled = true;
+        assert_eq!(verify_pack(&manifest(), &input).0, Readiness::Ready);
+        input.me3_version = Some("0.13.0");
+        let (readiness, issues) = verify_pack(&manifest(), &input);
+        assert_eq!(readiness, Readiness::Blocked);
+        assert_eq!(codes(&issues), ["me3-version-mismatch"]);
+        assert!(issues[0].hint.as_deref().unwrap().contains("NIGHTFERRY"));
+        input.me3_version = None;
+        for installed in [true, false] {
+            input.me3_installed = installed;
+            let (readiness, issues) = verify_pack(&manifest(), &input);
+            assert_eq!(readiness, Readiness::Blocked);
+            assert_eq!(codes(&issues), ["me3-bundle-invalid"]);
+            assert!(issues[0].message.contains("重新安装 NIGHTFERRY"));
+        }
     }
 
     #[test]

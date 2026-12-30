@@ -7,6 +7,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# 正式安装包始终使用一起发货、经校验的加载器。
+bundled-me3 = []
+# 仅用于没有游戏的开发机上测试真实文件导入，不接触 Steam。
+import-preview = []
+
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
 

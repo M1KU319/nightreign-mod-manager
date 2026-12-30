@@ -16,6 +16,15 @@
     throw { code, message, hint: null };
   };
   const snapshot = clone(data.snapshot);
+  // Windows 安装版的状态示例。浏览器不会执行 me3。
+  snapshot.environment.me3.bundled = true;
+  const loader = clone(snapshot.environment.me3);
+  window.__nightferryLoaderIntact = intact => {
+    snapshot.environment.me3 = intact ? clone(loader) : {
+      bundled: true, installed: false, path: null, version: null,
+    };
+    window.__nightferryEmit({type: 'stateChanged', reason: 'environment'});
+  };
   snapshot.environment.damageMeter = {
     available: true, enabled: false, providedPacks: [], disabledPacks: [],
   };
@@ -162,7 +171,90 @@
     });
     return clone({ steamId, inboxDir: '演示页面不读取本地文件', matches: reports, stats, savedId });
   };
+  // 仅供浏览器演示和回归检查。桌面端使用 Rust 扫描器，构建时不会打包桩件。
+  let local = null;
+  let localId = 0;
+  const outfitNames = ['星夜披风', '晨雾斗篷'];
+  const sharedFile = 'parts/cape.dcx';
+  function refreshOverlaps(packId) {
+    const { mods, summary } = detail(packId);
+    summary.issues = summary.issues.filter(issue => issue.code !== 'mod-overlap');
+    if (outfitNames.every(name => mods.some(mod => mod.name === name && mod.enabled))) {
+      outfitNames.forEach((subject, i) => summary.issues.push({
+        code: 'mod-overlap', severity: 'warning', subject, hint: '可以停用其中一个。',
+        message: sharedFile + ' 与「' + outfitNames[1 - i] + '」重叠',
+      }));
+    }
+    Object.assign(packSummary(packId), summary);
+  }
+  const localCommands = {
+    scan_local_mods: ({ request }) => {
+      const source = request.previousPackId ? packSummary(request.previousPackId).lastImport : request.paths[0];
+      const outfits = source === '披风合集';
+      const items = outfits ? outfitNames.map((name, i) => ({
+        name, kind: 'package', entry: null, files: 3, bytes: i ? 5244103 : 4399011,
+        origin: source, enabled: true, overlaps: [{ index: 1 - i, file: sharedFile }],
+      })) : [
+        { name: '星辉外观', kind: 'package', entry: null, files: 6, bytes: 24380012 },
+        { name: '清晰图标', kind: 'package', entry: null, files: 2, bytes: 2207843 },
+        { name: '地图标记', kind: 'native', entry: 'MapPins.dll', files: 2, bytes: 423112 },
+      ].map(item => ({ ...item, origin: source, enabled: true, overlaps: [] }));
+      const targets = snapshot.packs.map(pack => ({
+        packId: pack.id,
+        changes: items.map(item => {
+          const mods = details[pack.id].mods;
+          const exists = mods.some(m => m.name === item.name);
+          const other = outfits && mods.find(m => m.enabled && outfitNames.includes(m.name) && m.name !== item.name);
+          const conflicts = other ? [sharedFile + ' 与「' + other.name + '」重叠'] : [];
+          return { replaces: exists ? item.name : null, identical: exists && !item.entry, blocked: null, conflicts };
+        }),
+      }));
+      local = { scanId: request.scanId, name: outfits ? '披风合集' : '双人探险', packId: null,
+        version: null, items, targets, warnings: ['预览使用示例文件，不读取本机目录。'] };
+      return clone(local);
+    },
+    cancel_local_import: ({ request }) => {
+      if (local?.scanId === request.scanId) local = null;
+      return null;
+    },
+    install_local_mods: ({ request }) => {
+      if (local?.scanId !== request.scanId) fail('expired', '请重新选择文件');
+      const picked = request.indices.map(i => local.items[i]);
+      if (picked.some(m => m.entry) && !request.trustNative) fail('local-trust', '请确认 DLL 来源');
+      const packId = request.packId || 'local-demo-' + (++localId);
+      if (!request.packId) {
+        const summary = {
+          id: packId, name: request.name, version: '1.0.0', description: null, modCount: 0,
+          enabledCount: 0, missingCount: 0, boundSave: null, readiness: 'blocked', lastLaunchedUnixMs: null,
+          issues: [{code:'save-unbound', severity:'blocker', subject:null, message:'整合包没有绑定存档', hint:null}],
+        };
+        data.fingerprints[packId] = 'F0000' + localId;
+        snapshot.packs.push(summary);
+        details[packId] = {summary, mods:[]};
+      }
+      const {summary, mods} = detail(packId);
+      let added = 0, updated = 0;
+      for (const item of picked) {
+        if (mods.some(m => m.name === item.name)) {
+          if (!request.confirmChanges) fail('local-confirm','请确认更新');
+          updated++;
+        } else {
+          mods.push({...item, index: mods.length, origin:'本地导入', source:'bundled', state:'unverified', version:null, sha256:null});
+          added++;
+        }
+      }
+      summary.modCount = mods.length;
+      summary.enabledCount = mods.filter(m => m.enabled).length;
+      summary.lastImport = picked[0].origin;
+      refreshOverlaps(packId);
+      snapshot.activePackId = packId;
+      local = null;
+      window.__nightferryEmit({ type: 'stateChanged', reason: 'local-import' });
+      return { packId, name: summary.name, added, updated, skipped: 0 };
+    },
+  };
   const commands = {
+    ...localCommands,
     select_save_account: ({ request }) => {
       if (request.steamId && request.steamId !== snapshot.environment.saveAccount?.steamId) {
         fail('save-account-invalid', '演示页面只有一个账号');
@@ -196,11 +288,17 @@
       return matchHistory(request.steamId);
     },
     snapshot: () => clone(snapshot),
+    activate_pack: ({ request }) => {
+      detail(request.packId);
+      snapshot.activePackId = request.packId;
+      return null;
+    },
     pack_detail: ({ request }) => clone(detail(request.packId)),
     set_mod_enabled: ({ request }) => {
       const mods = detail(request.packId).mods;
       mods[request.index].enabled = request.enabled;
       detail(request.packId).summary.enabledCount = mods.filter((row) => row.enabled).length;
+      refreshOverlaps(request.packId);
       return clone(detail(request.packId));
     },
     move_mod: ({ request }) => {
@@ -503,7 +601,7 @@
     dialog: {
       open: async (options) => {
         calls.push({ command: 'dialog.open', args: clone(options ?? {}) });
-        const picked = window.__nightferryPickFiles;
+        const picked = options?.directory ? ['披风合集'] : window.__nightferryPickFiles;
         if (!picked || picked.length === 0) return null;
         return options && options.multiple ? picked.slice() : picked[0];
       },

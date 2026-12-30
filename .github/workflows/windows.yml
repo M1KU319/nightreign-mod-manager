@@ -9,8 +9,7 @@
 #     以及 Windows 代码签名证书与密码（交给签名步骤读取，不要把证书提交进仓库）。
 # - wasm-bindgen-cli 的版本必须与 desktop/ui/Cargo.toml 里 wasm-bindgen 的版本一致
 #   （当前 0.2.130）；升级界面依赖时同步改这里。
-# - desktop/shell/tauri.conf.json 里 bundle.active 为 false；这里用 --config 仅在 CI 中启用
-#   打包（NSIS + MSI），并指定 Windows 需要的 icons/icon.ico（已随仓库提交）。
+# - desktop/shell/tauri.bundle.json 为 Windows 安装包启用内置加载器和资源。
 # - 换成 Tauri 官方 action 时同样要传 --config 启用 bundle，并先跑 desktop/build-ui.sh。
 name: Windows
 
@@ -72,6 +71,8 @@ jobs:
           path: target/ui-checks/*.png
       - name: 安装 Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
+      - name: 准备并校验固定版本的 me3 便携包
+        run: python desktop/prepare-me3.py
       - name: 检出固定版本的 DamageMeter 源码
         uses: actions/checkout@v4
         with:
@@ -92,8 +93,16 @@ jobs:
         working-directory: desktop/shell
         shell: bash
         run: |
-          cargo tauri build --config '{"bundle":{"active":true,"targets":["nsis","msi"],"icon":["icons/icon.ico","icons/icon.png"],"resources":["meter/"]}}'
+          cargo tauri build --config tauri.bundle.json
           diff -qr meter ../target/release/meter
+          diff -qr me3 ../target/release/me3
+      - name: 用内置 me3 读取客户端生成的离线配置（不启动游戏）
+        shell: pwsh
+        run: |
+          $env:NIGHTFERRY_TEST_ME3 = (Resolve-Path desktop/target/release/me3).Path
+          cargo test --locked -p nightferry-platform --lib bundled_me3::tests::staged_me3 -- --ignored
+      - name: 检查 EXE 和 MSI 中的加载器及授权文件
+        run: python desktop/verify-installers.py
       - name: 上传安装包
         uses: actions/upload-artifact@v4
         with:

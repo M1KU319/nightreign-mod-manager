@@ -11,5 +11,6 @@ mod sample;
 mod state;
 
 pub use host::Host;
+pub use host::local::{LocalImportJob, PreparedImport};
 pub use library::{Library, LibraryError, MemoryLibrary};
 pub use sample::{sample_host, SAMPLE_PACK_IDS};

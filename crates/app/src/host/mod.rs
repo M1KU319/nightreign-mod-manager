@@ -19,6 +19,7 @@
 mod accounts;
 mod browse;
 mod launch;
+pub(crate) mod local;
 pub(crate) mod install;
 mod matches;
 mod meter;
@@ -58,6 +59,13 @@ use crate::{
 struct PackState {
     manifest: PackManifest,
     last_launched_unix_ms: Option<i64>,
+    conflicts: std::sync::OnceLock<local::Conflicts>,
+}
+
+impl PackState {
+    fn new(manifest: PackManifest) -> Self {
+        Self { manifest, last_launched_unix_ms: None, conflicts: Default::default() }
+    }
 }
 
 /// 一次环境探测的结果。探测失败按“没找到”处理，不让整份快照失败。
@@ -91,6 +99,7 @@ pub struct Host {
     notifier: Arc<dyn Fn(AppEvent) + Send + Sync>,
     /// 分享与安装：安装计划、后台任务和 nxm 链接转交。
     install: install::InstallHub,
+    local_import: local::LocalImports,
 }
 
 impl Host {
@@ -104,10 +113,7 @@ impl Host {
         let active_pack_id = packs.first().map(|pack| pack.pack.id.as_str().to_owned());
         let packs = packs
             .into_iter()
-            .map(|manifest| PackState {
-                manifest,
-                last_launched_unix_ms: None,
-            })
+            .map(PackState::new)
             .collect();
         Self {
             current_account: SaveScan::read(platform.as_ref(), None).selected,
@@ -129,7 +135,17 @@ impl Host {
             children: Vec::new(),
             notifier: Arc::new(|_| {}),
             install: install::InstallHub::default(),
+            local_import: local::LocalImports::default(),
         }
+    }
+
+    /// 用独立的模拟平台测试真实文件导入。与预置示例不同，清单和状态可以重新打开。
+    #[cfg(not(target_os = "windows"))]
+    pub fn import_preview(root: PathBuf) -> Result<Self, AppError> {
+        let fixture = nightferry_platform::fixture::FixturePlatform::new(root).map_err(platform_error)?;
+        let mut host = Self::open(Box::new(fixture))?;
+        host.sample = true;
+        Ok(host)
     }
 
     /// 从数据目录打开宿主：读 `<数据目录>/packs/*/pack.toml`，Mod 库落盘在
@@ -270,6 +286,7 @@ impl Host {
         self.manual_steam_id = scan.info.manual_steam_id.clone();
         self.current_account = scan.selected.clone();
         let probe = self.probe_for(scan);
+        self.record_local_versions(&probe);
         let changed = self.prune_pending(probe.save_dir.as_deref());
         let running = self.game_running(&probe);
         let mut saves: Vec<SaveEntry> = slots
@@ -354,6 +371,7 @@ impl Host {
             },
             me3: Me3Status {
                 installed: me3.is_some(),
+                bundled: self.platform.uses_bundled_me3(),
                 path: me3.as_ref().map(|me3| me3.executable.to_string_lossy().into_owned()),
                 version: me3_version.clone(),
             },

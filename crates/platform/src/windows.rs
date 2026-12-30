@@ -17,6 +17,7 @@ use winreg::{
 };
 
 use crate::{
+    bundled_me3::BundledMe3,
     fixture::parse_version_output,
     valve::{
         find_game_in_libraries, libraries_from_steam_root, read_game_version,
@@ -33,14 +34,20 @@ const GAME_PROCESS_NAME: &str = "nightreign.exe";
 /// me3 可执行文件名。
 const ME3_EXECUTABLE: &str = "me3.exe";
 
-/// Windows 平台实现；本身不持有状态。
-#[derive(Debug, Clone, Copy, Default)]
-pub struct WindowsPlatform;
+/// 指定了内置版本时，即使文件损坏也不改用注册表或 PATH 中的其他程序。
+#[derive(Debug, Default)]
+pub struct WindowsPlatform {
+    me3: Option<BundledMe3>,
+}
 
 impl WindowsPlatform {
     /// 构造一个 WindowsPlatform。
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    pub fn with_bundled_me3(directory: PathBuf) -> Self {
+        Self { me3: Some(BundledMe3::new(directory)) }
     }
 }
 
@@ -91,7 +98,14 @@ impl Platform for WindowsPlatform {
         scan_save_accounts(&self.save_root().ok_or(PlatformError::NoUserDir)?)
     }
 
+    fn uses_bundled_me3(&self) -> bool {
+        self.me3.is_some()
+    }
+
     fn locate_me3(&self) -> Result<Option<Me3Install>, PlatformError> {
+        if let Some(runtime) = &self.me3 {
+            return runtime.locate().map(Some);
+        }
         let mut executable = None;
         let key_display = format!("HKCU\\{}", ME3_REGISTRY_KEY);
         if let Some(install_dir) =
@@ -134,6 +148,9 @@ impl Platform for WindowsPlatform {
         profile: &Path,
         options: &LaunchOptions,
     ) -> Result<Command, PlatformError> {
+        if let Some(runtime) = &self.me3 {
+            return runtime.command(me3, profile, options);
+        }
         let mut command = Command::new(&me3.executable);
         command.arg("launch").arg("-p").arg(profile);
         if options.diagnostics {
@@ -286,6 +303,7 @@ fn read_registry_string(
 fn find_on_path(executable_name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
+        .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(executable_name))
         .find(|candidate| candidate.is_file())
 }

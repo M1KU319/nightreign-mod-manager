@@ -115,7 +115,12 @@ pub trait Platform: Send + Sync {
     /// 存档根目录下按 Steam 账号分开的存档目录。
     fn save_accounts(&self) -> Result<Vec<SaveAccount>, PlatformError>;
 
-    /// 找 me3：先看注册表里的安装目录，再看 PATH。版本读不到时 `version` 为 `None`。
+    /// 安装版只用随包的 me3。开发环境未指定内置目录时可使用系统安装。
+    fn uses_bundled_me3(&self) -> bool {
+        false
+    }
+
+    /// 读取加载器的位置和版本，不启动游戏。
     fn locate_me3(&self) -> Result<Option<Me3Install>, PlatformError>;
 
     /// 游戏进程是否在运行。
@@ -138,6 +143,8 @@ pub trait Platform: Send + Sync {
     fn open_url(&self, url: &str) -> Result<(), PlatformError>;
 }
 
+#[cfg(any(windows, test))]
+mod bundled_me3;
 mod valve;
 
 pub mod fixture;
