@@ -105,6 +105,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # Redirected Windows logs may use a code page that cannot print the MSI's 夜渡 folder.
+    sys.stdout.reconfigure(errors="backslashreplace")
     try:
         main()
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
