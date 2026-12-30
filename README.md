@@ -83,6 +83,7 @@ EXE 和 MSI 选一个就够了。GitHub 上的 `Source code` 是源码，里面�
 
 ## 开发与文档
 
+- [Windows 实机交接与检查清单](docs/windows-handoff.md)
 - [从源码运行、构建和测试](DESIGN.md)
 - [功能进度与整合包格式](REQUIREMENTS.md)
 - [本地结算文件与统计口径](docs/settlements.md)
